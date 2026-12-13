@@ -222,7 +222,7 @@ svg.chart .hit:hover, svg.chart .hit:focus { fill:rgba(17,77,93,0.05); outline:n
 .modal .section-title { font-size:12px; font-weight:700; color:var(--ink); margin:18px 0 6px; display:flex; align-items:baseline; gap:8px; }
 .modal .section-title span { font-weight:400; color:var(--ink-3); font-size:11px; }
 .fgrid { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px 12px; }
-.fgrid .span3 { grid-column:span 3; }
+.fgrid .span3 { grid-column:span 3; } .fgrid .span2 { grid-column:span 2; }
 @media (max-width:700px) { .fgrid { grid-template-columns:1fr; } .fgrid .span3 { grid-column:span 1; } }
 .modal label.fld { display:block; font-size:11px; font-weight:500; color:var(--ink-2); margin:0 0 4px; }
 .fi { width:100%; padding:8px 10px; border:1px solid var(--fe-grey); border-radius:6px; font-size:13px; font-family:inherit; color:var(--ink); background:#fff; }
@@ -270,6 +270,17 @@ footer.bot { background:#fff; border-top:1px solid var(--line); padding:7px 20px
 .toast.show { opacity:1; transform:translateY(0); }
 .toast.warn { background:var(--danger); }
 .loading { opacity:0.55; transition:opacity 0.2s; }
+/* Costs */
+.kpi .val small { font-size:14px; }
+.card .note-line { font-size:11.5px; color:var(--ink-3); margin-top:8px; }
+td.s-kwp .kwh { display:block; font-size:10px; color:var(--ink-3); }
+table.grid thead th small.u { display:block; font-weight:400; font-size:9px; opacity:0.75; }
+.cost-row { display:grid; grid-template-columns:150px 150px 140px 1fr; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); }
+.cost-row .cr-when { font-size:12.5px; color:var(--ink-2); } .cost-row .cr-when b { color:var(--fe-blue); margin-right:4px; }
+.cost-row .fi { padding:6px 8px; }
+.fi.ro { background:var(--surface-2); color:var(--ink-2); min-height:35px; font-size:12.5px; }
+.muted-note { font-size:12px; color:var(--ink-3); margin:4px 0; }
+@media (max-width:700px) { .cost-row { grid-template-columns:1fr 1fr; } }
 @media (max-width:760px) {
   header.top { padding:10px 16px; } .filters, .kpis { padding-left:16px; padding-right:16px; }
   .cards { grid-template-columns:1fr; } .user-badge { display:none; }
@@ -304,6 +315,7 @@ footer.bot { background:#fff; border-top:1px solid var(--line); padding:7px 20px
   <div class="seg" role="tablist">
     <button data-view="calendar" class="active">Calendar</button>
     <button data-view="insights">Insights</button>
+    <button data-view="costs" id="tabCosts">Costs</button>
     <button data-view="map">Map</button>
   </div>
   <button id="btnAdd" class="hbtn primary">+ Add plant</button>
@@ -380,6 +392,31 @@ footer.bot { background:#fff; border-top:1px solid var(--line); padding:7px 20px
   </div>
 </div>
 
+<div id="costsView" class="view">
+  <div class="insights">
+    <div class="cards">
+      <div class="card wide">
+        <div class="card-head"><div class="grow"><h3 id="chSpendTitle">Clean spend by month</h3><div class="desc">What cleans cost, excl. VAT, travel included. Done cleans use the amount recorded for them, or the site's rate per clean. Cleans still to come are at the rate.</div></div><button class="linkbtn" data-table-toggle="spend">Show table</button></div>
+        <div class="legend-row" id="lgSpend"></div>
+        <div id="chSpend"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div class="grow"><h3>Cost per panel, per clean</h3><div class="desc">Average cost per clean divided by the site's module count. The line is the average across all sites, weighted by panels. Click a bar to record costs.</div></div><button class="linkbtn" data-table-toggle="perpanel">Show table</button></div>
+        <div id="chPerPanel"></div>
+        <div class="note-line" id="perPanelNote"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div class="grow"><h3>By contractor</h3><div class="desc">Clean spend so far and the forecast for the year.</div></div></div>
+        <div id="chCostContractor"></div>
+      </div>
+      <div class="card wide">
+        <div class="card-head"><div class="grow"><h3>Per site</h3><div class="desc">Most expensive per panel first. Inspections are done by Forest staff, so they show days on site, not rands. Click a site to set its rate per clean, record what a clean cost, or log inspection days.</div></div></div>
+        <div class="scroll-y" id="costTable"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="mapView" class="view">
   <div class="map-toolbar">
     <div><strong id="mapSiteCount">0</strong> of <strong id="mapTotalCount">0</strong> filtered sites have coordinates</div>
@@ -435,6 +472,7 @@ footer.bot { background:#fff; border-top:1px solid var(--line); padding:7px 20px
       <div><label class="fld" for="np_name">Site name</label><input class="fi" id="np_name" placeholder="e.g. Cape Quarter"></div>
       <div><label class="fld" for="np_location">Location</label><input class="fi" id="np_location" placeholder="City, Province"></div>
       <div><label class="fld" for="np_kwp">Capacity (kWp)</label><input class="fi" id="np_kwp" type="number" step="0.01"></div>
+      <div><label class="fld" for="np_bess">BESS capacity (kWh)</label><input class="fi" id="np_bess" type="number" min="0" step="0.01" placeholder="Leave empty if none"></div>
       <div><label class="fld" for="np_modules">Modules</label><input class="fi" id="np_modules" type="number"></div>
       <div><label class="fld" for="np_contractor">Contractor</label><select class="fi" id="np_contractor"></select></div>
       <div class="span3"><label class="fld">Coordinates (decimal degrees)</label>
@@ -450,6 +488,7 @@ footer.bot { background:#fff; border-top:1px solid var(--line); padding:7px 20px
       <div><label class="fld" for="np_cleans">Cleans per year</label><select class="fi" id="np_cleans"><option value="">Not set</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></div>
       <div><label class="fld" for="np_partial">Partial inspections per year</label><select class="fi" id="np_partial"><option value="">Not set</option><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
       <div><label class="fld" for="np_annual">Full annual inspection</label><select class="fi" id="np_annual"><option value="1">Yes, once a year</option><option value="0">No</option></select></div>
+      <div id="np_rate_wrap"><label class="fld" for="np_rate">Rate per clean (R, excl. VAT, incl. travel)</label><input class="fi" id="np_rate" type="number" min="0" step="0.01" placeholder="e.g. 4500"></div>
       <div class="span3"><div class="sla-box" id="slaBox"></div></div>
     </div>
 
@@ -461,6 +500,26 @@ footer.bot { background:#fff; border-top:1px solid var(--line); padding:7px 20px
       <button class="btn btn-danger left" id="btnDelete" style="display:none">Delete plant</button>
       <button class="btn btn-secondary" id="btnCancel">Cancel</button>
       <button class="btn btn-primary" id="btnSavePlant">Save plant</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modalCosts">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="costTitle">
+    <h2 id="costTitle"></h2>
+    <div class="msub" id="costSub"></div>
+    <div class="section-title">Rate per clean<span>Excl. VAT, travel included. Used for every clean that has no amount of its own.</span></div>
+    <div class="fgrid">
+      <div><label class="fld" for="cm_rate">Rate per clean (R)</label><input class="fi" id="cm_rate" type="number" min="0" step="0.01" placeholder="e.g. 4500"></div>
+      <div class="span2"><label class="fld">Cost per panel, per clean</label><div class="fi ro" id="cm_perpanel"></div></div>
+    </div>
+    <div class="section-title">Cleans in <span class="cm_year" style="font-size:12px;font-weight:700;color:var(--fe-blue)"></span><span>Leave the amount empty to use the rate. Fill it in when the invoice differs.</span></div>
+    <div id="cm_cleans"></div>
+    <div class="section-title">Inspections in <span class="cm_year" style="font-size:12px;font-weight:700;color:var(--fe-blue)"></span><span>Forest staff: log days on site, in half days. No rand value.</span></div>
+    <div id="cm_insps"></div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" id="cmCancel">Cancel</button>
+      <button class="btn btn-primary" id="cmSave">Save costs</button>
     </div>
   </div>
 </div>
@@ -492,7 +551,7 @@ const PROVINCE_MAP = {
   'ec':'Eastern Cape','eastern cape':'Eastern Cape','nc':'Northern Cape','northern cape':'Northern Cape'
 };
 
-let state = { sites: [], done: {} };
+let state = { sites: [], done: {}, costs: {} };
 let currentUser = null;
 let viewYear = CURRENT_YEAR;
 let activeView = 'calendar';
@@ -520,11 +579,13 @@ async function loadData(quiet) {
   const views = document.querySelectorAll('.view.show');
   if (quiet) views.forEach(v => v.classList.add('loading'));
   try {
-    const [sitesRes, doneRes] = await Promise.all([apiFetch('/api/sites'), apiFetch('/api/done')]);
+    // Costs are for editors and admins only; viewers never ask for them
+    const [sitesRes, doneRes, costsRes] = await Promise.all([apiFetch('/api/sites'), apiFetch('/api/done'), isViewer() ? null : apiFetch('/api/costs')]);
     if (!sitesRes || !doneRes) return;
     if (!sitesRes.ok || !doneRes.ok) throw new Error('load failed');
     state.sites = await sitesRes.json();
     state.done = await doneRes.json();
+    state.costs = costsRes && costsRes.ok ? await costsRes.json() : {};
     lastLoadAt = Date.now();
     renderAll();
   } finally {
@@ -562,6 +623,8 @@ function applyRole() {
   const v = isViewer();
   document.getElementById('btnAdd').style.display = v ? 'none' : '';
   document.getElementById('btnExportBackup').style.display = v ? 'none' : '';
+  document.getElementById('tabCosts').style.display = v ? 'none' : '';
+  document.getElementById('np_rate_wrap').style.display = v ? 'none' : '';
   document.getElementById('mapHint').style.display = v ? 'none' : '';
   document.getElementById('footNote').textContent = v ? 'Read-only access. Click a site name to view its details.' : 'Click a chip to tick it off. Click a site name to edit it.';
 }
@@ -765,7 +828,7 @@ function renderGrid() {
   const ro = isViewer();
   let html = '<colgroup><col class="c-id"><col class="c-name"><col class="c-loc"><col class="c-cont"><col class="c-kwp"><col class="c-plan">';
   for (let i = 0; i < 12; i++) html += '<col class="c-month">';
-  html += '</colgroup><thead><tr><th class="s-id left">ID</th><th class="s-name left">Site</th><th class="left">Location</th><th class="left">Contractor</th><th>kWp</th><th class="divider" title="Planned this year versus SLA requirement">Plan / SLA</th>';
+  html += '</colgroup><thead><tr><th class="s-id left">ID</th><th class="s-name left">Site</th><th class="left">Location</th><th class="left">Contractor</th><th>kWp<small class="u">BESS kWh</small></th><th class="divider" title="Planned this year versus SLA requirement">Plan / SLA</th>';
   MONTHS.forEach((m, idx) => {
     let cls = 'month';
     if (monthIsPast(idx, viewYear)) cls += ' past';
@@ -782,7 +845,7 @@ function renderGrid() {
       + (s.sla_filename ? '<span class="clip" title="SLA on file: ' + escapeHtml(s.sla_filename) + '">&#128206;</span>' : '') + '</div></td>'
       + '<td class="s-loc" title="' + escapeHtml(s.location) + '">' + escapeHtml(s.location) + '</td>'
       + '<td class="s-cont" title="' + escapeHtml(s.contractor) + '">' + escapeHtml(s.contractor) + '</td>'
-      + '<td class="s-kwp">' + escapeHtml(s.capacity_kwp != null ? s.capacity_kwp : '') + '</td>'
+      + '<td class="s-kwp">' + escapeHtml(s.capacity_kwp != null ? s.capacity_kwp : '') + (num(s.bess_kwh) ? '<span class="kwh">' + escapeHtml(s.bess_kwh) + ' kWh</span>' : '') + '</td>'
       + '<td class="s-plan">' + planCell(p) + '</td>';
     MONTHS.forEach((m, idx) => {
       const colCls = monthIsCurrent(idx, viewYear) ? ' cur-col' : monthIsPast(idx, viewYear) ? ' past-col' : '';
@@ -905,11 +968,11 @@ function barPath(x, y, w, h, dir, r) {
   return 'M' + x + ',' + y + 'H' + (x + w - r) + 'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + 'V' + (y + h - r) + 'Q' + (x + w) + ',' + (y + h) + ' ' + (x + w - r) + ',' + (y + h) + 'H' + x + 'Z';
 }
 function legendHtml() { return STATUSES.map(s => '<span><span class="sw" style="background:' + s.color + '"></span>' + s.label + '</span>').join(''); }
-const tableMode = { monthly:false, contractor:false, province:false };
+const tableMode = { monthly:false, contractor:false, province:false, spend:false, perpanel:false };
 document.querySelectorAll('[data-table-toggle]').forEach(b => b.addEventListener('click', () => {
   const k = b.dataset.tableToggle; tableMode[k] = !tableMode[k];
   b.textContent = tableMode[k] ? 'Show chart' : 'Show table';
-  renderInsights();
+  renderViews();
 }));
 function statusCounts(items) { const c = { done:0, overdue:0, due:0, upcoming:0 }; items.forEach(i => c[i.status]++); return c; }
 function statusTable(firstCol, rows) {
@@ -1064,22 +1127,322 @@ function renderInsights() {
   document.getElementById('siteCount').innerHTML = 'Showing <strong>' + sites.length + '</strong> of ' + state.sites.length + ' sites';
 }
 let resizeT;
-window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (activeView === 'insights') renderInsights(); }, 150); });
+window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (activeView === 'insights') renderInsights(); else if (activeView === 'costs') renderCosts(); }, 150); });
+
+// ============ Costs (editors and admins only) ============
+// Cleans: what each clean cost, excl. VAT, travel included. A clean with no amount of
+// its own uses the site's rate per clean. Inspections are done by Forest staff, so they
+// record days on site, not rands.
+const ZAR0 = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 });
+const ZAR2 = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtR = v => v == null ? '-' : ZAR0.format(v);
+const fmtR2 = v => v == null ? '-' : ZAR2.format(v);
+const fmtRk = v => v >= 10000 ? 'R ' + Math.round(v / 1000) + 'k' : v >= 1000 ? 'R ' + (v / 1000).toFixed(1).replace('.', ',') + 'k' : 'R ' + Math.round(v);
+const fmtDays = v => v == null ? '-' : String(Math.round(v * 10) / 10).replace('.', ',') + (v === 1 ? ' day' : ' days');
+const num = v => (v === null || v === undefined || v === '' || isNaN(Number(v))) ? null : Number(v);
+const COST = { spent: '#114d5d', planned: '#b8c9ce', bar: '#114d5d' };
+
+function costRec(siteId, year, idx, comp) { return state.costs[doneKey(siteId, year, idx, comp)] || null; }
+function siteRate(s) { const r = num(s.clean_cost_zar); return r != null && r >= 0 ? r : null; }
+function sitePanels(s) { const n = num(s.modules); return n && n > 0 ? n : null; }
+
+// Everything the Costs tab shows for one site in one year
+function siteCost(s, year) {
+  const rate = siteRate(s);
+  const items = siteItems(s, year);
+  const cleans = items.filter(i => i.kind === 'cln').map(i => {
+    const rec = costRec(s.id, year, i.idx, 'cln');
+    const actual = rec && rec.cost_zar != null ? rec.cost_zar : null;
+    return { ...i, actual, value: actual != null ? actual : rate, cost: rec };
+  });
+  const insps = items.filter(i => i.kind !== 'cln').map(i => {
+    const rec = costRec(s.id, year, i.idx, 'insp');
+    return { ...i, days: rec && rec.days_on_site != null ? rec.days_on_site : null, cost: rec };
+  });
+  const done = cleans.filter(c => c.status === 'done');
+  const pricedDone = done.filter(c => c.value != null);
+  const spent = pricedDone.reduce((a, c) => a + c.value, 0);
+  const toCome = cleans.filter(c => c.status !== 'done' && c.value != null).reduce((a, c) => a + c.value, 0);
+  const avgClean = pricedDone.length ? spent / pricedDone.length : rate;
+  const panels = sitePanels(s);
+  const inspDone = insps.filter(i => i.status === 'done');
+  return {
+    site: s, rate, cleans, insps, panels,
+    done: done.length, planned: cleans.length, pricedDone: pricedDone.length,
+    spent, toCome, forecast: spent + toCome,
+    unpriced: cleans.filter(c => c.value == null).length,
+    avgClean, perPanel: avgClean != null && panels ? avgClean / panels : null,
+    inspDone: inspDone.length, inspPlanned: insps.length,
+    inspLogged: inspDone.filter(i => i.days != null).length,
+    days: inspDone.reduce((a, i) => a + (i.days || 0), 0)
+  };
+}
+function costRows() { return baseFiltered().map(s => siteCost(s, viewYear)); }
+function costTotals(rows) {
+  const t = { spent: 0, toCome: 0, done: 0, planned: 0, priced: 0, panelCleans: 0, panelSpend: 0, days: 0, inspDone: 0, inspLogged: 0, noRate: 0, noPanels: 0 };
+  rows.forEach(r => {
+    t.spent += r.spent; t.toCome += r.toCome; t.done += r.done; t.planned += r.planned; t.priced += r.pricedDone;
+    if (r.panels) { t.panelCleans += r.panels * r.pricedDone; t.panelSpend += r.spent; }
+    t.days += r.days; t.inspDone += r.inspDone; t.inspLogged += r.inspLogged;
+    if (r.planned && r.rate == null) t.noRate++;
+    if (r.planned && !r.panels) t.noPanels++;
+  });
+  t.avgClean = t.priced ? t.spent / t.priced : null;
+  t.avgPanel = t.panelCleans ? t.panelSpend / t.panelCleans : null;
+  return t;
+}
+
+function renderCostKpis() {
+  const t = costTotals(costRows());
+  const tile = (cls, lbl, val, sub) => '<div class="kpi ' + cls + '"><div class="lbl">' + lbl + '</div><div class="val">' + val + '</div>' + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div>';
+  document.getElementById('kpis').innerHTML =
+    tile('', 'Spent on cleans, ' + viewYear, fmtR(t.spent), t.done + ' of ' + t.planned + ' cleans done')
+    + tile('', 'Forecast for ' + viewYear, fmtR(t.spent + t.toCome), fmtR(t.toCome) + ' still to come')
+    + tile('', 'Average per clean', t.avgClean == null ? '<small>n/a</small>' : fmtR(t.avgClean), t.priced ? 'across ' + plural(t.priced, 'clean') + ' done' : 'no priced cleans done yet')
+    + tile('', 'Average per panel, per clean', t.avgPanel == null ? '<small>n/a</small>' : fmtR2(t.avgPanel), 'weighted by panel count')
+    + tile('', 'Inspection days on site', String(Math.round(t.days * 10) / 10).replace('.', ','), t.inspLogged + ' of ' + t.inspDone + ' inspections done have days logged')
+    + tile(t.noRate ? 'warn' : '', 'Sites without a rate', t.noRate, t.noRate ? 'their cleans are left out of the rands' : 'every planned site is priced');
+}
+
+// Cost per panel per clean, one bar per site, most expensive first, with the average
+function renderPerPanelChart(el, rows, avg) {
+  const data = rows.filter(r => r.perPanel != null).sort((a, b) => b.perPanel - a.perPanel);
+  const missing = rows.filter(r => r.planned && r.perPanel == null);
+  if (tableMode.perpanel) {
+    el.innerHTML = '<table class="tbl"><thead><tr><th>Site</th><th class="num">Avg per clean</th><th class="num">Panels</th><th class="num">Per panel</th></tr></thead><tbody>'
+      + data.map(r => '<tr><td>' + escapeHtml(r.site.name) + '</td><td class="num">' + fmtR(r.avgClean) + '</td><td class="num">' + r.panels + '</td><td class="num">' + fmtR2(r.perPanel) + '</td></tr>').join('') + '</tbody></table>';
+  } else if (!data.length) {
+    el.innerHTML = '<div class="empty-state">No site has both a rate per clean and a module count yet. Set them under Record costs.</div>';
+  } else {
+    const W = Math.max(320, el.clientWidth || 600), rowH = 26, m = { t: 22, r: 84, b: 22, l: Math.min(200, Math.max(110, W * 0.3)) };
+    const H = m.t + m.b + data.length * rowH, iw = W - m.l - m.r;
+    const max = Math.max(...data.map(r => r.perPanel), avg || 0);
+    const step = max > 20 ? 5 : max > 8 ? 2 : max > 4 ? 1 : 0.5;
+    const top = Math.ceil(max / step) * step || step;
+    const x = v => m.l + v / top * iw;
+    let s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '" role="img" aria-label="Cost per panel per clean by site">';
+    for (let v = 0; v <= top + 1e-9; v += step) s += '<line class="grid-line" x1="' + x(v) + '" x2="' + x(v) + '" y1="' + m.t + '" y2="' + (H - m.b) + '"/><text x="' + x(v) + '" y="' + (H - 6) + '" text-anchor="middle">R' + String(Math.round(v * 10) / 10).replace('.', ',') + '</text>';
+    const maxChars = Math.floor((m.l - 14) / 6.6);
+    data.forEach((r, i) => {
+      const cy = m.t + i * rowH + rowH / 2, bh = 14;
+      s += '<path d="' + barPath(m.l, cy - bh / 2, x(r.perPanel) - m.l, bh, 'right', 4) + '" fill="' + COST.bar + '"/>';
+      const name = r.site.name.length > maxChars ? r.site.name.slice(0, maxChars - 1) + '…' : r.site.name;
+      s += '<text class="rowlbl" x="' + (m.l - 10) + '" y="' + (cy + 4) + '" text-anchor="end">' + escapeHtml(name) + '</text>';
+      s += '<text class="cap" x="' + (x(r.perPanel) + 6) + '" y="' + (cy + 4) + '">' + fmtR2(r.perPanel) + '</text>';
+      s += '<rect class="hit" tabindex="0" data-i="' + i + '" x="0" y="' + (cy - rowH / 2) + '" width="' + W + '" height="' + rowH + '" rx="4"/>';
+    });
+    if (avg != null) s += '<line x1="' + x(avg) + '" x2="' + x(avg) + '" y1="' + m.t + '" y2="' + (H - m.b) + '" stroke="#c46b12" stroke-width="1.5"/><text x="' + (x(avg) + 4) + '" y="' + (m.t - 8) + '" style="fill:#9a520c;font-weight:500">Average ' + fmtR2(avg) + '</text>';
+    s += '<line class="axis-line" x1="' + m.l + '" x2="' + m.l + '" y1="' + m.t + '" y2="' + (H - m.b) + '"/></svg>';
+    el.innerHTML = s;
+    el.querySelectorAll('.hit').forEach(h => {
+      const r = data[+h.dataset.i];
+      const show = e => showTooltip(e, r.site.name, [
+        { value: fmtR2(r.perPanel), label: 'per panel, per clean' },
+        { value: fmtR(r.avgClean), label: r.pricedDone ? 'average per clean done' : 'rate per clean' },
+        { value: r.panels, label: 'panels' }
+      ], [{ value: fmtR(r.spent), label: 'spent in ' + viewYear }, { value: r.done + '/' + r.planned, label: 'cleans done' }]);
+      h.addEventListener('pointermove', show); h.addEventListener('focus', show);
+      h.addEventListener('pointerleave', hideTooltip); h.addEventListener('blur', hideTooltip);
+      h.addEventListener('click', () => openCostModal(r.site.id));
+    });
+  }
+  document.getElementById('perPanelNote').textContent = missing.length
+    ? plural(missing.length, 'site') + ' with cleans planned ' + (missing.length === 1 ? 'is' : 'are') + ' not shown, because the rate per clean or the module count is missing: ' + missing.map(r => r.site.name).join(', ') + '.'
+    : '';
+}
+
+// Clean spend per month: done (spent) and still to come (planned), in rands
+function renderSpendChart(el, rows) {
+  const months = MONTHS.map((m, idx) => {
+    const cl = rows.flatMap(r => r.cleans.filter(c => c.idx === idx));
+    return {
+      idx, label: m,
+      spent: cl.filter(c => c.status === 'done' && c.value != null).reduce((a, c) => a + c.value, 0),
+      planned: cl.filter(c => c.status !== 'done' && c.value != null).reduce((a, c) => a + c.value, 0),
+      cleans: cl.length, unpriced: cl.filter(c => c.value == null).length
+    };
+  });
+  if (tableMode.spend) {
+    el.innerHTML = '<table class="tbl"><thead><tr><th>Month</th><th class="num">Spent</th><th class="num">Still to come</th><th class="num">Cleans</th><th class="num">Not priced</th></tr></thead><tbody>'
+      + months.map(r => '<tr><td>' + MONTH_NAMES[r.idx] + '</td><td class="num">' + fmtR(r.spent) + '</td><td class="num">' + fmtR(r.planned) + '</td><td class="num">' + r.cleans + '</td><td class="num">' + r.unpriced + '</td></tr>').join('') + '</tbody></table>';
+    return;
+  }
+  const W = Math.max(320, el.clientWidth || 800), H = 250, m = { t: 22, r: 8, b: 30, l: 52 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const totals = months.map(r => r.spent + r.planned);
+  const { step, top } = niceScale(Math.max(...totals, 1));
+  const y = v => m.t + ih - v / top * ih;
+  const band = iw / 12, bw = Math.min(28, band * 0.56);
+  let s = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '" role="img" aria-label="Clean spend by month">';
+  for (let v = 0; v <= top; v += step) s += '<line class="grid-line" x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (m.l - 8) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + (v ? fmtRk(v) : 'R 0') + '</text>';
+  months.forEach((r, i) => {
+    const x = m.l + band * i + (band - bw) / 2;
+    const segs = [['spent', COST.spent], ['planned', COST.planned]].filter(([k]) => r[k] > 0);
+    let base = 0;
+    segs.forEach(([k, color], j) => {
+      const y0 = y(base), y1 = y(base + r[k]); base += r[k];
+      const h = y0 - y1 - (j > 0 ? 2 : 0);
+      if (h <= 0) return;
+      s += j === segs.length - 1 ? '<path d="' + barPath(x, y1, bw, h, 'up', 4) + '" fill="' + color + '"/>' : '<rect x="' + x + '" y="' + y1 + '" width="' + bw + '" height="' + h + '" fill="' + color + '"/>';
+    });
+    if (totals[i]) s += '<text class="cap" x="' + (x + bw / 2) + '" y="' + (y(totals[i]) - 6) + '" text-anchor="middle">' + fmtRk(totals[i]) + '</text>';
+    s += '<text class="xl' + (monthIsCurrent(r.idx, viewYear) ? ' cur' : '') + '" x="' + (x + bw / 2) + '" y="' + (H - 10) + '" text-anchor="middle">' + r.label + '</text>';
+    s += '<rect class="hit" tabindex="0" data-i="' + i + '" x="' + (m.l + band * i) + '" y="' + m.t + '" width="' + band + '" height="' + ih + '" rx="4"/>';
+  });
+  s += '<line class="axis-line" x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + y(0) + '" y2="' + y(0) + '"/></svg>';
+  el.innerHTML = s;
+  el.querySelectorAll('.hit').forEach(h => {
+    const r = months[+h.dataset.i];
+    const show = e => showTooltip(e, MONTH_NAMES[r.idx] + ' ' + viewYear,
+      [{ color: COST.spent, value: fmtR(r.spent), label: 'spent' }, { color: COST.planned, value: fmtR(r.planned), label: 'still to come' }],
+      [{ value: r.cleans, label: r.cleans === 1 ? 'clean scheduled' : 'cleans scheduled' }].concat(r.unpriced ? [{ value: r.unpriced, label: 'without a price' }] : []));
+    h.addEventListener('pointermove', show); h.addEventListener('focus', show);
+    h.addEventListener('pointerleave', hideTooltip); h.addEventListener('blur', hideTooltip);
+  });
+}
+
+function renderContractorCosts(el, rows) {
+  const g = {};
+  rows.forEach(r => {
+    const k = r.site.contractor || 'Unassigned';
+    if (!g[k]) g[k] = { name: k, rows: [] };
+    g[k].rows.push(r);
+  });
+  const list = Object.values(g).map(x => ({ name: x.name, sites: x.rows.length, t: costTotals(x.rows) })).filter(x => x.t.planned).sort((a, b) => (b.t.spent + b.t.toCome) - (a.t.spent + a.t.toCome));
+  el.innerHTML = '<table class="tbl"><thead><tr><th>Contractor</th><th class="num">Sites</th><th class="num">Cleans done</th><th class="num">Spent</th><th class="num">Forecast</th><th class="num">Per panel</th></tr></thead><tbody>'
+    + (list.length ? list.map(x => '<tr><td>' + escapeHtml(x.name) + '</td><td class="num">' + x.sites + '</td><td class="num">' + x.t.done + ' / ' + x.t.planned + '</td><td class="num">' + fmtR(x.t.spent) + '</td><td class="num">' + fmtR(x.t.spent + x.t.toCome) + '</td><td class="num">' + fmtR2(x.t.avgPanel) + '</td></tr>').join('') : '<tr><td colspan="6" class="empty-state">No cleans planned for these filters.</td></tr>')
+    + '</tbody></table>';
+}
+
+function renderSiteCosts(el, rows) {
+  const list = rows.filter(r => r.planned || r.inspPlanned || r.rate != null)
+    .sort((a, b) => (b.perPanel == null ? -1 : b.perPanel) - (a.perPanel == null ? -1 : a.perPanel) || String(a.site.name).localeCompare(b.site.name));
+  let h = '<table class="tbl"><thead><tr><th>Site</th><th>Contractor</th><th class="num">Panels</th><th class="num">Rate per clean</th><th class="num">Per panel</th><th class="num">Cleans done</th><th class="num">Spent</th><th class="num">Forecast</th><th class="num">Inspections done</th><th class="num">Days on site</th><th></th></tr></thead><tbody>';
+  if (!list.length) h += '<tr><td colspan="11" class="empty-state">No sites with work planned for these filters.</td></tr>';
+  list.forEach(r => {
+    const flags = [];
+    if (r.planned && r.rate == null) flags.push('<span class="tag red">No rate</span>');
+    if (r.planned && !r.panels) flags.push('<span class="tag amber">No module count</span>');
+    if (r.inspDone > r.inspLogged) flags.push('<span class="tag amber">' + (r.inspDone - r.inspLogged) + ' days to log</span>');
+    h += '<tr class="click" data-site="' + escapeHtml(r.site.id) + '"><td><strong style="color:var(--fe-blue)">' + escapeHtml(r.site.name) + '</strong></td><td>' + escapeHtml(r.site.contractor) + '</td>'
+      + '<td class="num">' + (r.panels || '-') + '</td><td class="num">' + fmtR(r.rate) + '</td><td class="num">' + fmtR2(r.perPanel) + '</td>'
+      + '<td class="num">' + r.done + ' / ' + r.planned + '</td><td class="num">' + fmtR(r.spent) + '</td><td class="num">' + fmtR(r.forecast) + '</td>'
+      + '<td class="num">' + r.inspDone + ' / ' + r.inspPlanned + '</td><td class="num">' + (r.inspLogged ? fmtDays(r.days) : '-') + '</td><td>' + flags.join(' ') + '</td></tr>';
+  });
+  el.innerHTML = h + '</tbody></table>';
+  el.querySelectorAll('tr.click').forEach(tr => tr.addEventListener('click', () => openCostModal(tr.dataset.site)));
+}
+
+function renderCosts() {
+  const rows = costRows();
+  const t = costTotals(rows);
+  document.getElementById('chSpendTitle').textContent = 'Clean spend by month, ' + viewYear;
+  document.getElementById('lgSpend').innerHTML = '<span><span class="sw" style="background:' + COST.spent + '"></span>Spent (clean done)</span><span><span class="sw" style="background:' + COST.planned + '"></span>Still to come (at the rate)</span>';
+  renderSpendChart(document.getElementById('chSpend'), rows);
+  renderPerPanelChart(document.getElementById('chPerPanel'), rows, t.avgPanel);
+  renderContractorCosts(document.getElementById('chCostContractor'), rows);
+  renderSiteCosts(document.getElementById('costTable'), rows);
+  document.getElementById('siteCount').innerHTML = 'Showing <strong>' + rows.length + '</strong> of ' + state.sites.length + ' sites';
+}
+
+// ---- Record costs for one site ----
+let costSiteId = null;
+function costLine(it, comp, rate) {
+  const key = doneKey(costSiteId, viewYear, it.idx, comp);
+  const rec = state.costs[key] || {};
+  const status = it.status === 'done' ? '<span class="tag ok">Done' + (it.rec ? ' ' + escapeHtml(fmtDate(it.rec.at)) : '') + '</span>'
+    : it.status === 'overdue' ? '<span class="tag red">Overdue</span>' : it.status ? '<span class="tag">Planned</span>' : '<span class="tag amber">No longer on the schedule</span>';
+  const input = comp === 'cln'
+    ? '<input class="fi" type="number" min="0" step="0.01" data-key="' + key + '" data-field="cost_zar" value="' + (rec.cost_zar != null ? rec.cost_zar : '') + '" placeholder="' + (rate != null ? 'Rate ' + fmtR(rate) : 'Amount (R)') + '" aria-label="Cost of ' + escapeHtml(it.label) + ' in ' + MONTHS[it.idx] + '">'
+    : '<input class="fi" type="number" min="0" max="60" step="0.5" data-key="' + key + '" data-field="days_on_site" value="' + (rec.days_on_site != null ? rec.days_on_site : '') + '" placeholder="Days" aria-label="Days on site for ' + escapeHtml(it.label) + ' in ' + MONTHS[it.idx] + '">';
+  return '<div class="cost-row"><div class="cr-when"><b>' + MONTHS[it.idx] + '</b> ' + escapeHtml(it.label) + '</div>' + status + input
+    + '<input class="fi" type="text" maxlength="500" data-key="' + key + '" data-field="note" value="' + escapeHtml(rec.note || '') + '" placeholder="Note, e.g. invoice number" aria-label="Note"></div>';
+}
+function updateCostPreview() {
+  const site = state.sites.find(s => String(s.id) === String(costSiteId));
+  const rate = num(document.getElementById('cm_rate').value);
+  const p = sitePanels(site);
+  document.getElementById('cm_perpanel').textContent = rate != null && p ? fmtR2(rate / p) + ' per panel (' + p + ' panels)' : p ? 'Set a rate to see the cost per panel' : 'Module count missing: set it under Edit plant';
+}
+function openCostModal(siteId) {
+  const site = state.sites.find(s => String(s.id) === String(siteId));
+  if (!site || isViewer()) return;
+  costSiteId = site.id;
+  const c = siteCost(site, viewYear);
+  document.getElementById('costTitle').textContent = site.name;
+  document.getElementById('costSub').textContent = 'Site ID ' + site.id + ' · ' + (site.contractor || 'No contractor') + ' · ' + viewYear;
+  document.getElementById('cm_rate').value = c.rate != null ? c.rate : '';
+  document.querySelectorAll('.cm_year').forEach(e => e.textContent = viewYear);
+  // Records whose activity has since been taken off the schedule stay visible and editable
+  const onSchedule = new Set([...c.cleans.map(i => i.idx + ':cln'), ...c.insps.map(i => i.idx + ':insp')]);
+  const orphans = Object.keys(state.costs).map(k => k.split('::')).filter(([sid, y, idx, comp]) => sid === String(site.id) && Number(y) === viewYear && !onSchedule.has(idx + ':' + comp))
+    .map(([, , idx, comp]) => ({ idx: Number(idx), comp, label: comp === 'cln' ? 'Clean' : 'Inspection', status: null }));
+  document.getElementById('cm_cleans').innerHTML = c.cleans.concat(orphans.filter(o => o.comp === 'cln')).map(it => costLine(it, 'cln', c.rate)).join('') || '<p class="muted-note">No cleans planned for ' + viewYear + '.</p>';
+  document.getElementById('cm_insps').innerHTML = c.insps.concat(orphans.filter(o => o.comp === 'insp')).map(it => costLine(it, 'insp', null)).join('') || '<p class="muted-note">No inspections planned for ' + viewYear + '.</p>';
+  updateCostPreview();
+  document.getElementById('modalCosts').classList.add('show');
+}
+function closeCostModal() { document.getElementById('modalCosts').classList.remove('show'); costSiteId = null; }
+document.getElementById('cm_rate').addEventListener('input', updateCostPreview);
+document.getElementById('cmCancel').addEventListener('click', closeCostModal);
+document.getElementById('modalCosts').addEventListener('click', e => { if (e.target.id === 'modalCosts') closeCostModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('modalCosts').classList.contains('show')) closeCostModal(); });
+document.getElementById('cmSave').addEventListener('click', async () => {
+  const btn = document.getElementById('cmSave');
+  const site = state.sites.find(s => String(s.id) === String(costSiteId));
+  if (!site) return;
+  const rateRaw = document.getElementById('cm_rate').value;
+  if (rateRaw !== '' && !(Number(rateRaw) >= 0)) { toast('Rate per clean must be 0 or more', true); return; }
+  // Gather each activity's fields, then only send what changed
+  const byKey = {};
+  document.querySelectorAll('#modalCosts [data-key]').forEach(inp => { (byKey[inp.dataset.key] ||= {})[inp.dataset.field] = inp.value.trim(); });
+  const changes = Object.entries(byKey).map(([key, f]) => {
+    const prev = state.costs[key] || {};
+    const next = { cost_zar: num(f.cost_zar), days_on_site: num(f.days_on_site), note: f.note || null };
+    const same = (next.cost_zar ?? null) === (prev.cost_zar ?? null) && (next.days_on_site ?? null) === (prev.days_on_site ?? null) && (next.note || null) === (prev.note || null);
+    return same ? null : { key, next };
+  }).filter(Boolean);
+  const newRate = rateRaw === '' ? null : Math.round(Number(rateRaw) * 100) / 100;
+  const rateChanged = newRate !== siteRate(site);
+  if (!changes.length && !rateChanged) { closeCostModal(); return; }
+  btn.disabled = true;
+  try {
+    if (rateChanged) {
+      const res = await apiFetch('/api/sites/' + encodeURIComponent(site.id), { method: 'PUT', body: JSON.stringify({ clean_cost_zar: newRate, _version: site._version }) });
+      if (!res) return;
+      if (res.status === 409) { toast(await apiError(res, 'Changed by someone else'), true); await loadData(true); return; }
+      if (!res.ok) { toast('Rate not saved: ' + await apiError(res, 'error'), true); return; }
+      mergeSites([await res.json()]);
+    }
+    for (const { key, next } of changes) {
+      const [sid, year, idx, comp] = key.split('::');
+      const res = await apiFetch('/api/costs', { method: 'PUT', body: JSON.stringify({ site_id: sid, year: Number(year), month_idx: Number(idx), component: comp, ...next }) });
+      if (!res) return;
+      if (!res.ok) { toast(MONTHS[Number(idx)] + ' not saved: ' + await apiError(res, 'error'), true); renderViews(); return; }
+      const j = await res.json();
+      if (j.record) state.costs[key] = j.record; else delete state.costs[key];
+    }
+    closeCostModal(); renderViews();
+    toast('Costs saved for ' + site.name);
+  } finally { btn.disabled = false; }
+});
 
 // ============ View switching ============
 function renderAll() { renderYearControls(); populateFilters(); renderViews(); }
 function renderViews() {
-  renderKpis();
+  if (activeView === 'costs') renderCostKpis(); else renderKpis();
   document.getElementById('statusPills').style.display = activeView === 'calendar' ? '' : 'none';
   if (activeView === 'calendar') { renderCopyBanner(); renderGrid(); }
   else if (activeView === 'insights') renderInsights();
   else if (activeView === 'map') refreshMapMarkers();
+  else if (activeView === 'costs') renderCosts();
 }
 document.querySelectorAll('.seg button[data-view]').forEach(b => b.addEventListener('click', () => {
   activeView = b.dataset.view;
   document.querySelectorAll('.seg button[data-view]').forEach(x => x.classList.toggle('active', x === b));
   document.getElementById('calendarView').classList.toggle('show', activeView === 'calendar');
   document.getElementById('insightsView').classList.toggle('show', activeView === 'insights');
+  document.getElementById('costsView').classList.toggle('show', activeView === 'costs');
   document.getElementById('mapView').classList.toggle('show', activeView === 'map');
   hideTooltip();
   if (activeView === 'map') setTimeout(() => { initMap(); renderViews(); leafletMap.invalidateSize(); }, 30);
@@ -1093,13 +1456,13 @@ document.addEventListener('click', e => { if (!e.target.closest('.menu-wrap')) e
 document.getElementById('btnExportCsv').addEventListener('click', () => {
   exportMenu.classList.remove('show');
   const q = v => { const s = String(v == null ? '' : v); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const head = ['Site ID','Site','Location','Province','Contractor','kWp','SLA cleans/yr','SLA partial insp/yr','SLA annual insp', ...MONTHS.map(m => m + ' ' + viewYear), 'Cleans planned','Inspections planned','Done','Overdue'];
+  const head = ['Site ID','Site','Location','Province','Contractor','kWp','BESS kWh','SLA cleans/yr','SLA partial insp/yr','SLA annual insp', ...MONTHS.map(m => m + ' ' + viewYear), 'Cleans planned','Inspections planned','Done','Overdue'];
   const lines = [head.map(q).join(',')];
   statusFiltered(baseFiltered()).forEach(s => {
     const items = siteItems(s, viewYear);
     const p = planVsSla(s, viewYear);
     const months = MONTHS.map((m, idx) => items.filter(i => i.idx === idx).map(i => i.label + (i.status === 'done' ? ' (done ' + new Date(i.rec.at).toISOString().slice(0, 10) + ')' : i.status === 'overdue' ? ' (overdue)' : '')).join('; '));
-    lines.push([s.id, s.name, s.location, provinceOf(s.location), s.contractor, s.capacity_kwp, s.cleans_per_year, s.partial_inspections, s.annual_inspection ? 'Yes' : 'No', ...months, p.cleans, p.insp, items.filter(i => i.status === 'done').length, items.filter(i => i.status === 'overdue').length].map(q).join(','));
+    lines.push([s.id, s.name, s.location, provinceOf(s.location), s.contractor, s.capacity_kwp, num(s.bess_kwh), s.cleans_per_year, s.partial_inspections, s.annual_inspection ? 'Yes' : 'No', ...months, p.cleans, p.insp, items.filter(i => i.status === 'done').length, items.filter(i => i.status === 'overdue').length].map(q).join(','));
   });
   downloadBlob(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'FE_OM_Schedule_' + viewYear + '_' + new Date().toISOString().slice(0, 10) + '.csv');
   toast('Schedule exported');
@@ -1232,7 +1595,7 @@ document.getElementById('btnCancel').addEventListener('click', closeModal);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('modalPlant').classList.contains('show')) closeModal(); });
 
 function setModalReadOnly(ro) {
-  ['np_name','np_location','np_kwp','np_modules','np_contractor','np_lat','np_lng','np_cleans','np_partial','np_annual'].forEach(id => document.getElementById(id).disabled = ro);
+  ['np_name','np_location','np_kwp','np_bess','np_modules','np_rate','np_contractor','np_lat','np_lng','np_cleans','np_partial','np_annual'].forEach(id => document.getElementById(id).disabled = ro);
   document.getElementById('btnPickLoc').style.display = ro ? 'none' : '';
   document.getElementById('btnSavePlant').style.display = ro ? 'none' : '';
   document.getElementById('btnCancel').textContent = ro ? 'Close' : 'Cancel';
@@ -1244,7 +1607,7 @@ document.getElementById('btnAdd').addEventListener('click', () => {
   document.getElementById('modalSub').textContent = 'Capture the site, its SLA terms and the ' + viewYear + ' schedule';
   document.getElementById('modalYear').textContent = viewYear;
   document.getElementById('btnDelete').style.display = 'none';
-  ['np_id','np_name','np_location','np_kwp','np_modules','np_lat','np_lng'].forEach(id => document.getElementById(id).value = '');
+  ['np_id','np_name','np_location','np_kwp','np_bess','np_modules','np_rate','np_lat','np_lng'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('np_id').disabled = false;
   populateContractorSelect('');
   document.getElementById('np_cleans').value = '3';
@@ -1272,6 +1635,8 @@ function openEditModal(siteId) {
   document.getElementById('np_location').value = site.location || '';
   document.getElementById('np_kwp').value = site.capacity_kwp != null ? site.capacity_kwp : '';
   document.getElementById('np_modules').value = site.modules != null ? site.modules : '';
+  document.getElementById('np_bess').value = num(site.bess_kwh) != null ? site.bess_kwh : '';
+  document.getElementById('np_rate').value = siteRate(site) != null ? site.clean_cost_zar : '';
   populateContractorSelect(site.contractor || '');
   document.getElementById('np_cleans').value = site.cleans_per_year != null ? String(site.cleans_per_year) : '';
   document.getElementById('np_partial').value = site.partial_inspections != null ? String(site.partial_inspections) : '';
@@ -1297,6 +1662,8 @@ document.getElementById('btnSavePlant').addEventListener('click', async () => {
     location: document.getElementById('np_location').value.trim(),
     capacity_kwp: document.getElementById('np_kwp').value,
     modules: parseInt(document.getElementById('np_modules').value, 10) || null,
+    bess_kwh: num(document.getElementById('np_bess').value),
+    clean_cost_zar: num(document.getElementById('np_rate').value),
     contractor: contractor === '__add_new__' ? '' : contractor,
     cleans_per_year: parseInt(document.getElementById('np_cleans').value, 10) || null,
     partial_inspections: parseInt(document.getElementById('np_partial').value, 10) || null,

@@ -8,6 +8,8 @@ const router = express.Router();
 router.use(authn);
 
 const SLA_FIELDS = ['sla_filename', 'sla_size', 'sla_uploaded_at', 'sla_mime'];
+// Contractor pricing: never sent to viewers, who may be clients
+const PRIVATE_FIELDS = ['clean_cost_zar'];
 
 // Strip fields that are not part of the stored site JSON
 function detailsFrom(body) {
@@ -17,10 +19,12 @@ function detailsFrom(body) {
   return d;
 }
 
-function toClient(r) {
+function toClient(r, role) {
+  const data = normaliseData(r.data);
+  if (role === 'viewer') PRIVATE_FIELDS.forEach(f => delete data[f]);
   return {
     id: r.id,
-    ...normaliseData(r.data),
+    ...data,
     sla_filename: r.sla_filename || null,
     sla_size: r.sla_size || null,
     sla_uploaded_at: r.sla_uploaded_at || null,
@@ -48,7 +52,7 @@ router.get('/', async (req, res) => {
   const { rows } = await pool.query(
     'SELECT id, data, sla_filename, sla_size, sla_uploaded_at, sla_mime, updated_at FROM sites ORDER BY (data->>\'name\')'
   );
-  res.json(rows.map(toClient));
+  res.json(rows.map(r => toClient(r, req.user.role)));
 });
 
 router.post('/', authz('editor'), async (req, res) => {
@@ -173,12 +177,13 @@ router.delete('/:id', authz('editor'), async (req, res) => {
   if (!before.rows[0]) return res.status(404).json({ error: 'Site not found' });
   // Keep the done ticks in the audit record so a deleted site can be restored
   const done = await pool.query('SELECT year, month_idx, component, done_at, done_by FROM done_records WHERE site_id = $1', [req.params.id]);
+  const costs = await pool.query('SELECT year, month_idx, component, cost_zar, days_on_site, note, updated_at, updated_by FROM activity_costs WHERE site_id = $1', [req.params.id]);
   const { rowCount } = await pool.query('DELETE FROM sites WHERE id = $1', [req.params.id]);
   if (!rowCount) return res.status(404).json({ error: 'Site not found' });
   await pool.query(
     'INSERT INTO audit_log (user_id, action, entity_type, entity_id, before) VALUES ($1,$2,$3,$4,$5)',
     [req.user.sub, 'site.delete', 'site', req.params.id,
-     JSON.stringify({ data: before.rows[0].data, sla_filename: before.rows[0].sla_filename, done_records: done.rows })]
+     JSON.stringify({ data: before.rows[0].data, sla_filename: before.rows[0].sla_filename, done_records: done.rows, activity_costs: costs.rows })]
   );
   res.json({ ok: true });
 });
