@@ -18,7 +18,7 @@
   --danger:#c62828; --danger-bg:#fdeaea;
   /* Status colours used by chips and charts */
   --st-done:#114d5d; --st-overdue:#c62828; --st-due:#f0a050; --st-upcoming:#b8c9ce;
-  --w-id:72px; --w-name:210px; --w-loc:160px; --w-cont:150px; --w-kwp:70px; --w-plan:92px; --w-month:84px;
+  --w-id:72px; --w-name:210px; --w-loc:160px; --w-cont:150px; --w-kwp:70px; --w-kwh:70px; --w-plan:92px; --w-month:84px;
 }
 * { box-sizing:border-box; }
 html, body { height:100%; margin:0; }
@@ -93,10 +93,10 @@ header.top .spacer { flex:1; }
 
 /* Calendar grid */
 .grid-wrap { flex:1; overflow:auto; background:#fff; position:relative; min-height:0; }
-table.grid { border-collapse:separate; border-spacing:0; table-layout:fixed; width:100%; min-width:1520px; }
+table.grid { border-collapse:separate; border-spacing:0; table-layout:fixed; width:100%; min-width:1590px; }
 table.grid col.c-id { width:var(--w-id); } table.grid col.c-name { width:var(--w-name); }
 table.grid col.c-loc { width:var(--w-loc); } table.grid col.c-cont { width:var(--w-cont); }
-table.grid col.c-kwp { width:var(--w-kwp); } table.grid col.c-plan { width:var(--w-plan); }
+table.grid col.c-kwp { width:var(--w-kwp); } table.grid col.c-kwh { width:var(--w-kwh); } table.grid col.c-plan { width:var(--w-plan); }
 table.grid col.c-month { min-width:var(--w-month); }
 table.grid thead th { position:sticky; top:0; background:var(--fe-blue); color:#fff; padding:8px 6px; font-size:11px; font-weight:700; text-align:center; z-index:5; border-right:1px solid rgba(255,255,255,0.12); white-space:nowrap; letter-spacing:0.3px; }
 table.grid thead th.left { text-align:left; padding-left:10px; }
@@ -273,7 +273,7 @@ footer.bot { background:#fff; border-top:1px solid var(--line); padding:7px 20px
 /* Costs */
 .kpi .val small { font-size:14px; }
 .card .note-line { font-size:11.5px; color:var(--ink-3); margin-top:8px; }
-td.s-kwp .kwh { display:block; font-size:10px; color:var(--ink-3); }
+td.s-kwh { text-align:right; color:var(--ink-2); font-variant-numeric:tabular-nums; }
 table.grid thead th small.u { display:block; font-weight:400; font-size:9px; opacity:0.75; }
 .cost-row { display:grid; grid-template-columns:150px 150px 140px 1fr; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); }
 .cost-row .cr-when { font-size:12.5px; color:var(--ink-2); } .cost-row .cr-when b { color:var(--fe-blue); margin-right:4px; }
@@ -826,9 +826,9 @@ function renderGrid() {
   const grid = document.getElementById('grid');
   const sites = statusFiltered(baseFiltered());
   const ro = isViewer();
-  let html = '<colgroup><col class="c-id"><col class="c-name"><col class="c-loc"><col class="c-cont"><col class="c-kwp"><col class="c-plan">';
+  let html = '<colgroup><col class="c-id"><col class="c-name"><col class="c-loc"><col class="c-cont"><col class="c-kwp"><col class="c-kwh"><col class="c-plan">';
   for (let i = 0; i < 12; i++) html += '<col class="c-month">';
-  html += '</colgroup><thead><tr><th class="s-id left">ID</th><th class="s-name left">Site</th><th class="left">Location</th><th class="left">Contractor</th><th>kWp<small class="u">BESS kWh</small></th><th class="divider" title="Planned this year versus SLA requirement">Plan / SLA</th>';
+  html += '</colgroup><thead><tr><th class="s-id left">ID</th><th class="s-name left">Site</th><th class="left">Location</th><th class="left">Contractor</th><th>kWp</th><th title="Battery storage capacity">BESS kWh</th><th class="divider" title="Planned this year versus SLA requirement">Plan / SLA</th>';
   MONTHS.forEach((m, idx) => {
     let cls = 'month';
     if (monthIsPast(idx, viewYear)) cls += ' past';
@@ -836,7 +836,7 @@ function renderGrid() {
     html += '<th class="' + cls + '">' + m + (monthIsCurrent(idx, viewYear) ? '<small>THIS MONTH</small>' : '') + '</th>';
   });
   html += '</tr></thead><tbody>';
-  if (!sites.length) html += '<tr><td colspan="18" class="empty-state">No sites match these filters.</td></tr>';
+  if (!sites.length) html += '<tr><td colspan="19" class="empty-state">No sites match these filters.</td></tr>';
   sites.forEach(s => {
     const items = siteItems(s, viewYear);
     const p = planVsSla(s, viewYear);
@@ -845,7 +845,8 @@ function renderGrid() {
       + (s.sla_filename ? '<span class="clip" title="SLA on file: ' + escapeHtml(s.sla_filename) + '">&#128206;</span>' : '') + '</div></td>'
       + '<td class="s-loc" title="' + escapeHtml(s.location) + '">' + escapeHtml(s.location) + '</td>'
       + '<td class="s-cont" title="' + escapeHtml(s.contractor) + '">' + escapeHtml(s.contractor) + '</td>'
-      + '<td class="s-kwp">' + escapeHtml(s.capacity_kwp != null ? s.capacity_kwp : '') + (num(s.bess_kwh) ? '<span class="kwh">' + escapeHtml(s.bess_kwh) + ' kWh</span>' : '') + '</td>'
+      + '<td class="s-kwp">' + escapeHtml(s.capacity_kwp != null ? s.capacity_kwp : '') + '</td>'
+      + '<td class="s-kwh">' + (num(s.bess_kwh) ? escapeHtml(s.bess_kwh) : '') + '</td>'
       + '<td class="s-plan">' + planCell(p) + '</td>';
     MONTHS.forEach((m, idx) => {
       const colCls = monthIsCurrent(idx, viewYear) ? ' cur-col' : monthIsPast(idx, viewYear) ? ' past-col' : '';
