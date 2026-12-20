@@ -1,4 +1,6 @@
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const { pool } = require('../db');
 const authn = require('../middleware/authn');
 const authz = require('../middleware/authz');
@@ -144,6 +146,49 @@ router.post('/copy-year', authz('editor'), async (req, res) => {
 });
 
 // Updates details and merges schedules per year, so saving one year never touches another.
+// Change a site's ID. Ticks, cost records and the SLA file move with it in one
+// transaction, so nothing is left behind under the old ID.
+router.post('/:id/rename', authz('editor'), async (req, res) => {
+  const oldId = req.params.id;
+  const newId = typeof (req.body && req.body.new_id) === 'string' ? req.body.new_id.trim() : '';
+  if (!isValidSiteId(newId)) return res.status(400).json({ error: 'Site ID may only contain letters, numbers, - and _' });
+  if (newId === oldId) return res.status(400).json({ error: 'That is already the site ID' });
+  const slaDir = process.env.SLA_PATH || '/data/sla';
+  let slaMove = null;
+  const result = await withTx(async client => {
+    const { rows } = await client.query('SELECT id, sla_filename FROM sites WHERE id = $1 FOR UPDATE', [oldId]);
+    if (!rows[0]) return { status: 404, body: { error: 'Site not found' } };
+    const taken = await client.query('SELECT 1 FROM sites WHERE id = $1', [newId]);
+    if (taken.rows[0]) return { status: 409, body: { error: 'Site ID ' + newId + ' is already used by another site' } };
+    await client.query(
+      'INSERT INTO sites (id, data, sla_filename, sla_size, sla_uploaded_at, sla_mime, updated_at) SELECT $2, data, sla_filename, sla_size, sla_uploaded_at, sla_mime, now() FROM sites WHERE id = $1',
+      [oldId, newId]
+    );
+    const done = await client.query('UPDATE done_records SET site_id = $2 WHERE site_id = $1', [oldId, newId]);
+    const costs = await client.query('UPDATE activity_costs SET site_id = $2 WHERE site_id = $1', [oldId, newId]);
+    await client.query('DELETE FROM sites WHERE id = $1', [oldId]);
+    if (rows[0].sla_filename) {
+      const ext = path.extname(rows[0].sla_filename);
+      slaMove = { from: path.join(slaDir, oldId + ext), to: path.join(slaDir, newId + ext) };
+      // Move the file inside the transaction: if it fails, the rename is rolled back
+      if (fs.existsSync(slaMove.from)) fs.renameSync(slaMove.from, slaMove.to);
+      else slaMove = null;
+    }
+    await client.query(
+      'INSERT INTO audit_log (user_id, action, entity_type, entity_id, before, after) VALUES ($1,$2,$3,$4,$5,$6)',
+      [req.user.sub, 'site.rename', 'site', newId, JSON.stringify({ id: oldId }),
+       JSON.stringify({ id: newId, done_records: done.rowCount, activity_costs: costs.rowCount, sla_file: !!slaMove })]
+    );
+    const u = await client.query('SELECT id, data, sla_filename, sla_size, sla_uploaded_at, sla_mime, updated_at FROM sites WHERE id = $1', [newId]);
+    return { status: 200, body: { ...toClient(u.rows[0]), moved: { done_records: done.rowCount, activity_costs: costs.rowCount, sla_file: !!slaMove } } };
+  }).catch(e => {
+    // Put the SLA file back if the database part failed after the move
+    if (slaMove && fs.existsSync(slaMove.to)) { try { fs.renameSync(slaMove.to, slaMove.from); } catch (_) { /* reported below */ } }
+    throw e;
+  });
+  res.status(result.status).json(result.body);
+});
+
 router.put('/:id', authz('editor'), async (req, res) => {
   const body = req.body || {};
   const result = await withTx(async client => {

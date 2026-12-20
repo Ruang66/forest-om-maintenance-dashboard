@@ -468,7 +468,7 @@ table.grid thead th small.u { display:block; font-weight:400; font-size:9px; opa
 
     <div class="section-title">Site details</div>
     <div class="fgrid">
-      <div><label class="fld" for="np_id">Site ID</label><input class="fi" id="np_id" placeholder="e.g. 26050"></div>
+      <div><label class="fld" for="np_id">Site ID <button type="button" class="linkbtn" id="btnRenameId" style="display:none; margin-left:6px; padding:1px 7px;">Change</button></label><input class="fi" id="np_id" placeholder="e.g. 26050"></div>
       <div><label class="fld" for="np_name">Site name</label><input class="fi" id="np_name" placeholder="e.g. Cape Quarter"></div>
       <div><label class="fld" for="np_location">Location</label><input class="fi" id="np_location" placeholder="City, Province"></div>
       <div><label class="fld" for="np_kwp">Capacity (kWp)</label><input class="fi" id="np_kwp" type="number" step="0.01"></div>
@@ -1610,6 +1610,7 @@ document.getElementById('btnAdd').addEventListener('click', () => {
   document.getElementById('btnDelete').style.display = 'none';
   ['np_id','np_name','np_location','np_kwp','np_bess','np_modules','np_rate','np_lat','np_lng'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('np_id').disabled = false;
+  document.getElementById('btnRenameId').style.display = 'none';
   populateContractorSelect('');
   document.getElementById('np_cleans').value = '3';
   document.getElementById('np_partial').value = '3';
@@ -1632,6 +1633,7 @@ function openEditModal(siteId) {
   document.getElementById('btnDelete').style.display = ro ? 'none' : 'inline-block';
   document.getElementById('np_id').value = site.id;
   document.getElementById('np_id').disabled = true;
+  document.getElementById('btnRenameId').style.display = ro ? 'none' : '';
   document.getElementById('np_name').value = site.name || '';
   document.getElementById('np_location').value = site.location || '';
   document.getElementById('np_kwp').value = site.capacity_kwp != null ? site.capacity_kwp : '';
@@ -1692,6 +1694,27 @@ document.getElementById('btnSavePlant').addEventListener('click', async () => {
       closeModal(); renderAll(); toast('Plant added: ' + name);
     }
   } finally { btn.disabled = false; }
+});
+
+// Change the site ID: ticks, costs and the SLA file move with it on the server
+document.getElementById('btnRenameId').addEventListener('click', async () => {
+  const site = state.sites.find(s => String(s.id) === String(editingId));
+  if (!site) return;
+  const typed = prompt('New site ID for "' + site.name + '" (currently ' + site.id + '):\n\nAll ticks, cost records and the SLA file move to the new ID. Unsaved changes in this form are discarded.');
+  if (typed == null) return;
+  const newId = typed.trim();
+  if (!newId || newId === String(site.id)) return;
+  if (!/^[A-Za-z0-9_-]+$/.test(newId)) { toast('Site ID may only contain letters, numbers, - and _', true); return; }
+  if (state.sites.some(s => String(s.id) === newId)) { toast('Site ID ' + newId + ' is already used by another site', true); return; }
+  if (!confirm('Change site ID ' + site.id + ' to ' + newId + ' for ' + site.name + '?')) return;
+  const res = await apiFetch('/api/sites/' + encodeURIComponent(site.id) + '/rename', { method: 'POST', body: JSON.stringify({ new_id: newId }) });
+  if (!res) return;
+  if (!res.ok) { toast('Not changed: ' + await apiError(res, 'error'), true); return; }
+  const j = await res.json();
+  closeModal();
+  await loadData(true);
+  openEditModal(newId);
+  toast('Site ID changed to ' + newId + ': ' + plural(j.moved.done_records, 'tick') + ', ' + plural(j.moved.activity_costs, 'cost record') + (j.moved.sla_file ? ' and the SLA file' : '') + ' moved');
 });
 
 document.getElementById('btnDelete').addEventListener('click', async () => {
