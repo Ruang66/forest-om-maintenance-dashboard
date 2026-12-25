@@ -11,7 +11,7 @@ router.use(authn, authz('editor'));
 // Flat key map like /api/done: { "siteId::year::monthIdx::comp": { cost_zar, days_on_site, note, at, by } }
 router.get('/', async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT c.site_id, c.year, c.month_idx, c.component, c.cost_zar, c.days_on_site, c.note, c.updated_at, u.email AS updated_by
+    `SELECT c.site_id, c.year, c.month_idx, c.component, c.cost_zar, c.days_on_site, c.external, c.note, c.updated_at, u.email AS updated_by
      FROM activity_costs c LEFT JOIN users u ON u.id = c.updated_by`
   );
   const out = {};
@@ -19,6 +19,7 @@ router.get('/', async (req, res) => {
     out[`${r.site_id}::${r.year}::${r.month_idx}::${r.component}`] = {
       cost_zar: r.cost_zar == null ? null : Number(r.cost_zar),
       days_on_site: r.days_on_site == null ? null : Number(r.days_on_site),
+      external: r.external,
       note: r.note || null,
       at: r.updated_at,
       by: r.updated_by || null
@@ -47,16 +48,17 @@ router.put('/', async (req, res) => {
   const days = amount(req.body.days_on_site, 60);
   if (!cost.ok) return res.status(400).json({ error: 'Cost must be a rand amount from 0 to 10 000 000' });
   if (!days.ok) return res.status(400).json({ error: 'Days on site must be from 0 to 60' });
-  // Inspections are done by Forest staff: they carry days, never a rand value
-  if (component === 'insp' && cost.value != null) return res.status(400).json({ error: 'Inspections record days on site, not a cost' });
+  // An inspection by Forest staff carries days; only one by a contractor carries a rand value
+  const external = component === 'insp' && req.body.external === true;
+  if (component === 'insp' && !external && cost.value != null) return res.status(400).json({ error: 'An inspection by Forest staff records days on site, not a cost' });
   const note = typeof req.body.note === 'string' && req.body.note.trim() ? req.body.note.trim().slice(0, 500) : null;
   const key = `${site_id}::${year}::${m}::${component}`;
 
   const before = await pool.query(
-    'SELECT cost_zar, days_on_site, note FROM activity_costs WHERE site_id=$1 AND year=$2 AND month_idx=$3 AND component=$4',
+    'SELECT cost_zar, days_on_site, external, note FROM activity_costs WHERE site_id=$1 AND year=$2 AND month_idx=$3 AND component=$4',
     [site_id, year, m, component]
   );
-  if (cost.value == null && days.value == null && !note) {
+  if (cost.value == null && days.value == null && !external && !note) {
     await pool.query('DELETE FROM activity_costs WHERE site_id=$1 AND year=$2 AND month_idx=$3 AND component=$4', [site_id, year, m, component]);
     if (before.rows[0]) {
       await pool.query(
@@ -67,14 +69,14 @@ router.put('/', async (req, res) => {
     return res.json({ ok: true, record: null });
   }
   const { rows } = await pool.query(
-    `INSERT INTO activity_costs (site_id, year, month_idx, component, cost_zar, days_on_site, note, updated_at, updated_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8)
+    `INSERT INTO activity_costs (site_id, year, month_idx, component, cost_zar, days_on_site, note, updated_at, updated_by, external)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8,$9)
      ON CONFLICT (site_id, year, month_idx, component)
-     DO UPDATE SET cost_zar=$5, days_on_site=$6, note=$7, updated_at=now(), updated_by=$8
+     DO UPDATE SET cost_zar=$5, days_on_site=$6, note=$7, updated_at=now(), updated_by=$8, external=$9
      RETURNING updated_at`,
-    [site_id, year, m, component, cost.value, days.value, note, req.user.sub]
+    [site_id, year, m, component, cost.value, days.value, note, req.user.sub, external]
   );
-  const after = { cost_zar: cost.value, days_on_site: days.value, note };
+  const after = { cost_zar: cost.value, days_on_site: days.value, external, note };
   await pool.query(
     'INSERT INTO audit_log (user_id, action, entity_type, entity_id, before, after) VALUES ($1,$2,$3,$4,$5,$6)',
     [req.user.sub, 'cost.set', 'cost', key, before.rows[0] ? JSON.stringify(before.rows[0]) : null, JSON.stringify(after)]

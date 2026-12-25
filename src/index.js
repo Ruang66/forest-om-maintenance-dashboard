@@ -34,6 +34,7 @@ app.use('/api/done', require('./routes/done'));
 app.use('/api/audit', require('./routes/audit'));
 app.use('/api/export', require('./routes/export'));
 app.use('/api/costs', require('./routes/costs'));
+app.use('/api/finance', require('./routes/finance'));
 
 // Catch-all: serve index.html for client-side routing
 app.get('*', (req, res) => {

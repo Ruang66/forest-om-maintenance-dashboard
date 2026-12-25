@@ -15,13 +15,14 @@ router.get('/', async (req, res) => {
      ORDER BY d.site_id, d.year, d.month_idx, d.component`
   );
   const costs = await pool.query(
-    `SELECT c.site_id, c.year, c.month_idx, c.component, c.cost_zar, c.days_on_site, c.note, c.updated_at, u.email AS updated_by
+    `SELECT c.site_id, c.year, c.month_idx, c.component, c.cost_zar, c.days_on_site, c.external, c.note, c.updated_at, u.email AS updated_by
      FROM activity_costs c LEFT JOIN users u ON u.id = c.updated_by
      ORDER BY c.site_id, c.year, c.month_idx, c.component`
   );
+  const finance = await pool.query('SELECT site_id, year, income_zar, budget_zar, clean_rate_zar, updated_at FROM site_finance ORDER BY site_id, year');
   const stamp = new Date().toISOString().slice(0, 10);
   res.setHeader('Content-Disposition', `attachment; filename="fe_om_backup_${stamp}.json"`);
-  res.json({ exported_at: new Date().toISOString(), sites: sites.rows, done_records: done.rows, activity_costs: costs.rows });
+  res.json({ exported_at: new Date().toISOString(), sites: sites.rows, done_records: done.rows, activity_costs: costs.rows, site_finance: finance.rows });
 });
 
 module.exports = router;

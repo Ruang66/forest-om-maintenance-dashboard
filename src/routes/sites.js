@@ -10,8 +10,8 @@ const router = express.Router();
 router.use(authn);
 
 const SLA_FIELDS = ['sla_filename', 'sla_size', 'sla_uploaded_at', 'sla_mime'];
-// Contractor pricing: never sent to viewers, who may be clients
-const PRIVATE_FIELDS = ['clean_cost_zar'];
+// Prices and SLA income: never sent to viewers, who may be clients
+const PRIVATE_FIELDS = ['clean_cost_zar', 'monthly_income', 'annual_sla', 'annual_cost'];
 
 // Strip fields that are not part of the stored site JSON
 function detailsFrom(body) {
@@ -166,6 +166,7 @@ router.post('/:id/rename', authz('editor'), async (req, res) => {
     );
     const done = await client.query('UPDATE done_records SET site_id = $2 WHERE site_id = $1', [oldId, newId]);
     const costs = await client.query('UPDATE activity_costs SET site_id = $2 WHERE site_id = $1', [oldId, newId]);
+    await client.query('UPDATE site_finance SET site_id = $2 WHERE site_id = $1', [oldId, newId]);
     await client.query('DELETE FROM sites WHERE id = $1', [oldId]);
     if (rows[0].sla_filename) {
       const ext = path.extname(rows[0].sla_filename);
@@ -222,13 +223,14 @@ router.delete('/:id', authz('editor'), async (req, res) => {
   if (!before.rows[0]) return res.status(404).json({ error: 'Site not found' });
   // Keep the done ticks in the audit record so a deleted site can be restored
   const done = await pool.query('SELECT year, month_idx, component, done_at, done_by FROM done_records WHERE site_id = $1', [req.params.id]);
-  const costs = await pool.query('SELECT year, month_idx, component, cost_zar, days_on_site, note, updated_at, updated_by FROM activity_costs WHERE site_id = $1', [req.params.id]);
+  const costs = await pool.query('SELECT year, month_idx, component, cost_zar, days_on_site, external, note, updated_at, updated_by FROM activity_costs WHERE site_id = $1', [req.params.id]);
+  const finance = await pool.query('SELECT year, income_zar, budget_zar, clean_rate_zar FROM site_finance WHERE site_id = $1', [req.params.id]);
   const { rowCount } = await pool.query('DELETE FROM sites WHERE id = $1', [req.params.id]);
   if (!rowCount) return res.status(404).json({ error: 'Site not found' });
   await pool.query(
     'INSERT INTO audit_log (user_id, action, entity_type, entity_id, before) VALUES ($1,$2,$3,$4,$5)',
     [req.user.sub, 'site.delete', 'site', req.params.id,
-     JSON.stringify({ data: before.rows[0].data, sla_filename: before.rows[0].sla_filename, done_records: done.rows, activity_costs: costs.rows })]
+     JSON.stringify({ data: before.rows[0].data, sla_filename: before.rows[0].sla_filename, done_records: done.rows, activity_costs: costs.rows, site_finance: finance.rows })]
   );
   res.json({ ok: true });
 });
