@@ -40,7 +40,37 @@ const CLIENT_ID = '028b4c5e-d7b9-4da2-8f64-2223243b4184';
 const TENANT_ID = '506a0067-aec5-4621-a0fc-21aed851648d';
 const PAGE = location.origin + '/login.html';
 const SCOPES = ['api://' + CLIENT_ID + '/access_as_user'];
+// Names and addresses only, for the People list. Read with the admin's own sign-in.
+const STAFF_SCOPES = ['User.ReadBasic.All'];
 let app = null;
+
+// Never falls back to a hidden frame: if there is no usable sign-in, go to Microsoft instead
+const quietToken = (scopes, account) => app.acquireTokenSilent({ scopes, account, cacheLookupPolicy: msal.CacheLookupPolicy.AccessTokenAndRefreshToken })
+  .then(t => t.accessToken, () => null);
+
+async function loadStaff(r, account) {
+  let token = r && r.accessToken;
+  if (!token && account) token = await quietToken(STAFF_SCOPES, account);
+  if (!token) { await app.loginRedirect({ scopes: STAFF_SCOPES, ...(account ? { account } : {}) }); return; }
+  let url = 'https://graph.microsoft.com/v1.0/users?$select=displayName,mail,userPrincipalName&$top=999';
+  const staff = [];
+  while (url) {
+    const res = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+    if (!res.ok) throw new Error('Microsoft answered ' + res.status);
+    const page = await res.json();
+    for (const u of page.value) {
+      const upn = String(u.userPrincipalName || '').toLowerCase();
+      const guest = upn.includes('#ext#');
+      // Guests sign in with their own address. Accounts on onmicrosoft.com are system accounts.
+      const email = guest ? String(u.mail || '').toLowerCase() : upn;
+      if (email && (guest || !upn.endsWith('.onmicrosoft.com'))) staff.push({ name: u.displayName || email, email, guest });
+    }
+    url = page['@odata.nextLink'];
+  }
+  sessionStorage.setItem('fe_staff', JSON.stringify(staff));
+  localStorage.removeItem('fe_staff_step');
+  location.replace('/#people');
+}
 
 function show(msg) {
   document.getElementById('status').hidden = true;
@@ -56,7 +86,10 @@ const signIn = choose => app.loginRedirect({ scopes: SCOPES, ...(choose ? { prom
 async function start() {
   const leaving = new URLSearchParams(location.search).has('out');
   if (leaving) localStorage.removeItem(TOKEN_KEY);
-  if (localStorage.getItem(TOKEN_KEY)) { location.replace('/'); return; }
+  // The People list sends an admin here to fetch staff names, then this page sends them back
+  const forStaff = !!localStorage.getItem(TOKEN_KEY) && localStorage.getItem('fe_staff_step') === 'go';
+  if (localStorage.getItem(TOKEN_KEY) && !forStaff) { location.replace('/'); return; }
+  if (forStaff) document.getElementById('status').textContent = 'Getting staff names from Microsoft\u2026';
   try {
     if (!window.msal) throw new Error('the Microsoft sign-in script did not load. Check your connection and refresh.');
     const m = new msal.PublicClientApplication({
@@ -68,12 +101,10 @@ async function start() {
     const r = await app.handleRedirectPromise();
     const account = r ? r.account : (app.getAllAccounts()[0] || null);
     if (leaving) { await app.logoutRedirect({ account, postLogoutRedirectUri: PAGE }); return; }
+    if (forStaff) { await loadStaff(r, account); return; }
     if (!account) { await signIn(); return; }
-    let token = r && r.accessToken;
-    if (!token) {
-      try { token = (await app.acquireTokenSilent({ scopes: SCOPES, account })).accessToken; }
-      catch (e) { if (e instanceof msal.InteractionRequiredAuthError) { await signIn(); return; } throw e; }
-    }
+    const token = (r && r.accessToken) || await quietToken(SCOPES, account);
+    if (!token) { await signIn(); return; }
     const res = await fetch('/api/auth/microsoft', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token })
     });
@@ -82,6 +113,7 @@ async function start() {
     localStorage.setItem(TOKEN_KEY, data.token);
     location.replace('/');
   } catch (e) {
+    if (forStaff) { console.warn('Staff names:', e); localStorage.setItem('fe_staff_step', 'failed'); location.replace('/#people'); return; }
     show('Microsoft sign-in failed: ' + (e && e.message ? e.message : e));
   }
 }

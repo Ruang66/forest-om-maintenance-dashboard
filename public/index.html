@@ -231,7 +231,10 @@ svg.chart .hit:hover, svg.chart .hit:focus { fill:rgba(17,77,93,0.05); outline:n
 .modal-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:18px; padding-top:14px; border-top:1px solid var(--line); }
 .modal-actions .left { margin-right:auto; }
 .people-add { display:flex; gap:8px; margin:16px 0; }
-.people-add input { flex:1; min-width:0; }
+.people-add { flex-wrap:wrap; }
+.people-add input, #peoplePick { flex:1 1 200px; min-width:0; }
+.people small { display:block; color:var(--ink-3); font-size:11px; }
+.linkbtn { background:none; border:none; padding:0; font:inherit; color:var(--fe-blue); text-decoration:underline; cursor:pointer; }
 .people-add input, .people-add select, .people select { padding:8px 10px; border:1px solid var(--line); border-radius:6px; font:inherit; font-size:13px; background:#fff; color:var(--ink); }
 .people { width:100%; border-collapse:collapse; font-size:13px; }
 .people th { text-align:left; font-size:11px; color:var(--ink-3); font-weight:500; padding:6px 8px 6px 0; border-bottom:1px solid var(--line); }
@@ -555,11 +558,13 @@ input.cell.bad { border-color:var(--danger); }
     <h2 id="peopleTitle">People with access</h2>
     <div class="msub">Everyone signs in with their Forest Microsoft account. Only people on this list get in.</div>
     <form class="people-add" id="peopleAdd">
-      <input type="email" id="peopleEmail" placeholder="name@forestenergy.co.za" aria-label="Email address" required>
+      <select id="peoplePick" aria-label="Person" style="display:none"></select>
+      <input type="email" id="peopleEmail" placeholder="name@forestenergy.co.za" aria-label="Email address">
       <select id="peopleRole" aria-label="Access"></select>
       <button class="btn btn-primary" type="submit">Add</button>
     </form>
-    <table class="people"><thead><tr><th>Email</th><th>Access</th><th>Last sign-in</th><th></th></tr></thead><tbody id="peopleList"></tbody></table>
+    <div class="msub" id="peopleNote" style="display:none">Staff names could not be loaded from Microsoft, so type the email address. <button type="button" class="linkbtn" id="peopleRetry">Try again</button></div>
+    <table class="people"><thead><tr><th>Person</th><th>Access</th><th>Last sign-in</th><th></th></tr></thead><tbody id="peopleList"></tbody></table>
     <div class="modal-actions"><button class="btn btn-secondary" id="peopleClose">Close</button></div>
   </div>
 </div>
@@ -643,6 +648,7 @@ async function init() {
     applyRole();
     renderUserMenu();
     await loadData();
+    if (location.hash === '#people') { history.replaceState(null, '', '/'); if (currentUser.role === 'admin') openPeople(); }
   } catch (e) {
     toast('Failed to load data. Please refresh.', true);
   }
@@ -670,18 +676,35 @@ function applyRole() {
   document.getElementById('mapHint').style.display = v ? 'none' : '';
   document.getElementById('footNote').textContent = v ? 'Read-only access. Click a site name to view its details.' : 'Click a chip to tick it off. Click a site name to edit it.';
 }
-document.getElementById('btnLogout').addEventListener('click', () => { localStorage.removeItem(TOKEN_KEY); window.location.href = '/login.html?out=1'; });
+document.getElementById('btnLogout').addEventListener('click', () => { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem('fe_staff_step'); sessionStorage.removeItem('fe_staff'); window.location.href = '/login.html?out=1'; });
 
 // ============ People (admin) ============
 const ROLE_LABEL = { viewer: 'Can view', editor: 'Can edit', admin: 'Admin' };
 const roleOptions = sel => Object.keys(ROLE_LABEL).map(r => '<option value="' + r + '"' + (r === sel ? ' selected' : '') + '>' + ROLE_LABEL[r] + '</option>').join('');
+let staff = null; // names from Microsoft, kept for this tab only
+function goForStaff() { localStorage.setItem('fe_staff_step', 'go'); window.location.href = '/login.html'; }
+function showPicker(taken) {
+  const pick = document.getElementById('peoplePick'), box = document.getElementById('peopleEmail');
+  document.getElementById('peopleNote').style.display = staff ? 'none' : '';
+  pick.style.display = staff ? '' : 'none';
+  if (staff) {
+    const free = staff.filter(s => !taken.has(s.email)).sort((a, b) => a.name.localeCompare(b.name));
+    pick.innerHTML = '<option value="">Choose a person</option>'
+      + free.map(s => '<option value="' + escapeHtml(s.email) + '">' + escapeHtml(s.name + (s.guest ? ' (guest)' : '')) + '</option>').join('')
+      + '<option value="__other">Someone else, type an email</option>';
+  }
+  box.style.display = staff ? 'none' : '';
+}
 async function loadPeople() {
   const res = await apiFetch('/api/users');
   if (!res) return;
   if (!res.ok) { toast(await apiError(res, 'Could not load the list'), true); return; }
-  document.getElementById('peopleList').innerHTML = (await res.json()).map(p => {
+  const people = await res.json();
+  showPicker(new Set(people.map(p => p.email.toLowerCase())));
+  document.getElementById('peopleList').innerHTML = people.map(p => {
     const me = p.id === currentUser.id, em = escapeHtml(p.email);
-    return '<tr data-id="' + p.id + '" data-email="' + em + '"><td>' + em + '</td><td>'
+    const known = (staff || []).find(s => s.email === p.email.toLowerCase());
+    return '<tr data-id="' + p.id + '" data-email="' + em + '"><td>' + (known ? escapeHtml(known.name) + '<small>' + em + '</small>' : em) + '</td><td>'
       + (me ? ROLE_LABEL[p.role] + ' (you)' : '<select aria-label="Access for ' + em + '">' + roleOptions(p.role) + '</select>')
       + '</td><td>' + (p.last_login_at ? escapeHtml(fmtDate(p.last_login_at)) : 'Never') + '</td><td>'
       + (me ? '' : '<button type="button" class="btn btn-danger" aria-label="Remove ' + em + '">Remove</button>') + '</td></tr>';
@@ -697,18 +720,30 @@ async function savePeople(path, method, body, msg) {
   } catch { toast('Could not save. Check your connection.', true); return false; }
 }
 function closePeople() { document.getElementById('modalPeople').classList.remove('show'); }
-document.getElementById('btnPeople').addEventListener('click', () => {
+function openPeople() {
+  try { staff = JSON.parse(sessionStorage.getItem('fe_staff')); } catch { staff = null; }
+  // Fetch the names once per tab. If the last try never came back, do not send them round again.
+  if (!staff && !localStorage.getItem('fe_staff_step')) { goForStaff(); return; }
   document.getElementById('peopleRole').innerHTML = roleOptions('viewer');
   document.getElementById('modalPeople').classList.add('show');
   loadPeople().catch(() => toast('Could not load the list', true));
+}
+document.getElementById('btnPeople').addEventListener('click', openPeople);
+document.getElementById('peopleRetry').addEventListener('click', goForStaff);
+document.getElementById('peoplePick').addEventListener('change', e => {
+  const box = document.getElementById('peopleEmail');
+  box.style.display = e.target.value === '__other' ? '' : 'none';
+  if (e.target.value === '__other') box.focus();
 });
 document.getElementById('peopleClose').addEventListener('click', closePeople);
 document.getElementById('modalPeople').addEventListener('click', e => { if (e.target.id === 'modalPeople') closePeople(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closePeople(); });
 document.getElementById('peopleAdd').addEventListener('submit', async e => {
   e.preventDefault();
-  const email = document.getElementById('peopleEmail');
-  if (await savePeople('/api/users', 'POST', { email: email.value, role: document.getElementById('peopleRole').value }, 'Access given')) email.value = '';
+  const box = document.getElementById('peopleEmail'), pick = document.getElementById('peoplePick');
+  const email = staff && pick.value !== '__other' ? pick.value : box.value.trim();
+  if (!email) { toast(staff ? 'Choose a person first' : 'Enter an email address', true); return; }
+  if (await savePeople('/api/users', 'POST', { email, role: document.getElementById('peopleRole').value }, 'Access given')) box.value = '';
 });
 document.getElementById('peopleList').addEventListener('change', e => {
   savePeople('/api/users/' + e.target.closest('tr').dataset.id + '/role', 'PATCH', { role: e.target.value }, 'Access changed');
