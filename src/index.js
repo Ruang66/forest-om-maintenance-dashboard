@@ -20,6 +20,8 @@ Layer.prototype.handle_request = function (req, res, next) {
 };
 
 const app = express();
+// Railway sits one proxy in front, so rate limits count the visitor and not the proxy
+app.set('trust proxy', 1);
 
 // OpenStreetMap blocks tile requests without a Referer, so send the origin cross-site
 app.use(helmet({ contentSecurityPolicy: false, referrerPolicy: { policy: 'strict-origin-when-cross-origin' } }));

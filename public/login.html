@@ -13,13 +13,15 @@ body { margin: 0; font-family: "Roboto", -apple-system, BlinkMacSystemFont, "Seg
 .brand { font-weight: 700; font-size: 15px; color: #114d5d; line-height: 1.3; }
 .brand small { display: block; font-weight: 400; font-size: 11px; color: #8ca6ae; text-transform: uppercase; letter-spacing: 0.4px; }
 h2 { margin: 0 0 20px; color: #114d5d; font-size: 18px; font-weight: 700; }
-label { display: block; font-size: 11px; font-weight: 700; color: #46717e; margin: 12px 0 4px; text-transform: uppercase; letter-spacing: 0.3px; }
-input { width: 100%; padding: 10px 12px; border: 1px solid #dde4e6; border-radius: 6px; font-size: 14px; font-family: inherit; color: #0d2830; }
-input:focus { outline: none; border-color: #114d5d; box-shadow: 0 0 0 2px rgba(17,77,93,0.15); }
 button { width: 100%; margin-top: 20px; padding: 12px; background: #114d5d; color: #fff; border: none; border-radius: 6px; font-size: 14px; font-weight: 700; font-family: inherit; cursor: pointer; }
 button:hover { background: #46717e; }
+.status { font-size: 14px; color: #46717e; margin: 0; }
 .error { margin-top: 12px; padding: 10px 12px; background: #fdeaea; color: #a01818; border-radius: 6px; font-size: 13px; display: none; }
 </style>
+<!-- Same MSAL build as ForestOS, FY27 Targets and O&M Inspect (same app registration). -->
+<script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@5.22.0/lib/msal-browser.min.js"
+        integrity="sha384-0xw/kzSK+WLDaLIkXwqFOXYqCnxt2agAhE5d3NN2ynU8GW5pry4+6dDtv4U2Fhkx"
+        crossorigin="anonymous"></script>
 </head>
 <body>
 <div class="card">
@@ -28,43 +30,64 @@ button:hover { background: #46717e; }
     <div class="brand">FOREST ENERGY <small>O&M Maintenance Dashboard</small></div>
   </div>
   <h2>Sign in</h2>
-  <label for="email">Email address</label>
-  <input type="email" id="email" placeholder="you@forestenergy.co.za" autocomplete="username">
-  <label for="password">Password</label>
-  <input type="password" id="password" placeholder="Your password" autocomplete="current-password">
-  <button id="btnLogin">Sign in</button>
-  <div class="error" id="errMsg"></div>
+  <p class="status" id="status">Signing you in with Microsoft&hellip;</p>
+  <div class="error" id="errMsg" role="alert"></div>
+  <button id="btnLogin" type="button" hidden>Sign in with Microsoft</button>
 </div>
 <script>
 const TOKEN_KEY = 'fe_om_token';
+const CLIENT_ID = '028b4c5e-d7b9-4da2-8f64-2223243b4184';
+const TENANT_ID = '506a0067-aec5-4621-a0fc-21aed851648d';
+const PAGE = location.origin + '/login.html';
+const SCOPES = ['api://' + CLIENT_ID + '/access_as_user'];
+let app = null;
 
-async function login() {
-  const email = document.getElementById('email').value.trim();
-  const password = document.getElementById('password').value;
+function show(msg) {
+  document.getElementById('status').hidden = true;
   const err = document.getElementById('errMsg');
-  err.style.display = 'none';
-  if (!email || !password) { err.textContent = 'Email and password required.'; err.style.display = 'block'; return; }
+  err.textContent = msg;
+  err.style.display = 'block';
+  document.getElementById('btnLogin').hidden = !app;
+}
+// The button lets you choose another account; the automatic sign-in uses the one you already have
+const signIn = choose => app.loginRedirect({ scopes: SCOPES, ...(choose ? { prompt: 'select_account' } : {}) })
+  .catch(e => show('Microsoft sign-in failed: ' + e.message));
+
+async function start() {
+  const leaving = new URLSearchParams(location.search).has('out');
+  if (leaving) localStorage.removeItem(TOKEN_KEY);
+  if (localStorage.getItem(TOKEN_KEY)) { location.replace('/'); return; }
   try {
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
+    if (!window.msal) throw new Error('the Microsoft sign-in script did not load. Check your connection and refresh.');
+    const m = new msal.PublicClientApplication({
+      auth: { clientId: CLIENT_ID, authority: 'https://login.microsoftonline.com/' + TENANT_ID, redirectUri: PAGE },
+      cache: { cacheLocation: 'sessionStorage' }
     });
-    const data = await res.json();
-    if (!res.ok) { err.textContent = data.error || 'Login failed.'; err.style.display = 'block'; return; }
+    await m.initialize();
+    app = m;
+    const r = await app.handleRedirectPromise();
+    const account = r ? r.account : (app.getAllAccounts()[0] || null);
+    if (leaving) { await app.logoutRedirect({ account, postLogoutRedirectUri: PAGE }); return; }
+    if (!account) { await signIn(); return; }
+    let token = r && r.accessToken;
+    if (!token) {
+      try { token = (await app.acquireTokenSilent({ scopes: SCOPES, account })).accessToken; }
+      catch (e) { if (e instanceof msal.InteractionRequiredAuthError) { await signIn(); return; } throw e; }
+    }
+    const res = await fetch('/api/auth/microsoft', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { show(data.error || 'Sign-in failed. Please try again.'); return; }
     localStorage.setItem(TOKEN_KEY, data.token);
-    window.location.href = '/';
-  } catch(e) {
-    err.textContent = 'Network error. Please try again.';
-    err.style.display = 'block';
+    location.replace('/');
+  } catch (e) {
+    show('Microsoft sign-in failed: ' + (e && e.message ? e.message : e));
   }
 }
 
-document.getElementById('btnLogin').addEventListener('click', login);
-document.getElementById('password').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
-
-// If already logged in, redirect
-if (localStorage.getItem(TOKEN_KEY)) window.location.href = '/';
+document.getElementById('btnLogin').addEventListener('click', () => signIn(true));
+start();
 </script>
 </body>
 </html>

@@ -1,50 +1,34 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
-const { v4: uuidv4 } = require('uuid');
 const { pool } = require('../db');
-const { signToken, hashPassword, checkPassword } = require('../auth');
+const { signToken, verifyMicrosoftToken } = require('../auth');
 const authn = require('../middleware/authn');
 
 const router = express.Router();
 
-const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false });
+// Counts failures only: a whole office can share one address
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 50, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false });
 
-router.post('/login', loginLimiter, async (req, res) => {
-  const { email, password } = req.body;
-  if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
-  const { rows } = await pool.query('SELECT * FROM users WHERE email = $1', [email.toLowerCase().trim()]);
+// Swap a Forest Microsoft token for a dashboard session, if the person is on the access list
+router.post('/microsoft', loginLimiter, async (req, res) => {
+  const token = req.body && req.body.token;
+  if (!token || typeof token !== 'string') return res.status(400).json({ error: 'Microsoft sign-in did not complete. Try again.' });
+  let names;
+  try {
+    names = await verifyMicrosoftToken(token);
+  } catch (e) {
+    console.warn('Microsoft sign-in refused:', e.code || e.message);
+    return res.status(401).json({ error: 'Microsoft sign-in was not accepted. Try again.' });
+  }
+  const { rows } = await pool.query('SELECT id, email, role FROM users WHERE lower(email) = ANY($1) AND NOT disabled', [names]);
   const user = rows[0];
-  if (!user || !user.password_hash) return res.status(401).json({ error: 'Invalid credentials' });
-  const ok = await checkPassword(password, user.password_hash);
-  if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
+  if (!user) return res.status(403).json({ error: `${names[0] || 'This account'} does not have access to this dashboard. Ask Ruan to add you.` });
   await pool.query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
-  const token = signToken(user);
-  res.json({ token, user: { id: user.id, email: user.email, role: user.role } });
+  res.json({ token: signToken(user) });
 });
 
-router.post('/set-password', async (req, res) => {
-  const { token, password } = req.body;
-  if (!token || !password) return res.status(400).json({ error: 'Token and password required' });
-  if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
-  const { rows } = await pool.query(
-    'SELECT * FROM users WHERE invite_token = $1 AND invite_expires_at > now()',
-    [token]
-  );
-  if (!rows[0]) return res.status(400).json({ error: 'Invalid or expired invite token' });
-  const user = rows[0];
-  const hash = await hashPassword(password);
-  await pool.query(
-    'UPDATE users SET password_hash = $1, invite_token = NULL, invite_expires_at = NULL, last_login_at = now() WHERE id = $2',
-    [hash, user.id]
-  );
-  const jwt = signToken(user);
-  res.json({ token: jwt, user: { id: user.id, email: user.email, role: user.role } });
-});
-
-router.get('/me', authn, async (req, res) => {
-  const { rows } = await pool.query('SELECT id, email, role FROM users WHERE id = $1', [req.user.sub]);
-  if (!rows[0]) return res.status(401).json({ error: 'User not found' });
-  res.json(rows[0]);
+router.get('/me', authn, (req, res) => {
+  res.json({ id: req.user.sub, email: req.user.email, role: req.user.role });
 });
 
 module.exports = router;

@@ -230,6 +230,13 @@ svg.chart .hit:hover, svg.chart .hit:focus { fill:rgba(17,77,93,0.05); outline:n
 .fi:disabled { background:var(--surface-2); color:var(--ink-2); }
 .modal-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:18px; padding-top:14px; border-top:1px solid var(--line); }
 .modal-actions .left { margin-right:auto; }
+.people-add { display:flex; gap:8px; margin:16px 0; }
+.people-add input { flex:1; min-width:0; }
+.people-add input, .people-add select, .people select { padding:8px 10px; border:1px solid var(--line); border-radius:6px; font:inherit; font-size:13px; background:#fff; color:var(--ink); }
+.people { width:100%; border-collapse:collapse; font-size:13px; }
+.people th { text-align:left; font-size:11px; color:var(--ink-3); font-weight:500; padding:6px 8px 6px 0; border-bottom:1px solid var(--line); }
+.people td { padding:7px 8px 7px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.people .btn { padding:6px 10px; font-size:12px; }
 .month-toggles { display:grid; grid-template-columns:repeat(6, 1fr); gap:8px; }
 @media (max-width:820px) { .month-toggles { grid-template-columns:repeat(3, 1fr); } }
 .mt { display:flex; flex-direction:column; gap:5px; padding:8px; border:1px solid var(--line); border-radius:6px; background:var(--surface-2); }
@@ -352,6 +359,7 @@ input.cell.bad { border-color:var(--danger); }
   <button id="btnRefresh" class="hbtn" title="Reload the latest data from the server">&#8635; Refresh</button>
   <div class="user-menu" id="userMenu" style="display:none">
     <div class="user-badge"><strong id="userEmail"></strong><span class="role-pill" id="userRole"></span></div>
+    <button id="btnPeople" class="hbtn" style="display:none">People</button>
     <button id="btnLogout" class="hbtn">Log out</button>
   </div>
 </header>
@@ -542,6 +550,20 @@ input.cell.bad { border-color:var(--danger); }
   </div>
 </div>
 
+<div class="modal-bg" id="modalPeople">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="peopleTitle" style="width:640px">
+    <h2 id="peopleTitle">People with access</h2>
+    <div class="msub">Everyone signs in with their Forest Microsoft account. Only people on this list get in.</div>
+    <form class="people-add" id="peopleAdd">
+      <input type="email" id="peopleEmail" placeholder="name@forestenergy.co.za" aria-label="Email address" required>
+      <select id="peopleRole" aria-label="Access"></select>
+      <button class="btn btn-primary" type="submit">Add</button>
+    </form>
+    <table class="people"><thead><tr><th>Email</th><th>Access</th><th>Last sign-in</th><th></th></tr></thead><tbody id="peopleList"></tbody></table>
+    <div class="modal-actions"><button class="btn btn-secondary" id="peopleClose">Close</button></div>
+  </div>
+</div>
+
 <div id="tooltip" role="tooltip"></div>
 <div class="toast" id="toast"></div>
 
@@ -643,11 +665,59 @@ function applyRole() {
   const v = isViewer();
   document.getElementById('btnAdd').style.display = v ? 'none' : '';
   document.getElementById('btnExportBackup').style.display = v ? 'none' : '';
+  document.getElementById('btnPeople').style.display = currentUser.role === 'admin' ? '' : 'none';
   document.getElementById('tabCosts').style.display = v ? 'none' : '';
   document.getElementById('mapHint').style.display = v ? 'none' : '';
   document.getElementById('footNote').textContent = v ? 'Read-only access. Click a site name to view its details.' : 'Click a chip to tick it off. Click a site name to edit it.';
 }
-document.getElementById('btnLogout').addEventListener('click', () => { localStorage.removeItem(TOKEN_KEY); window.location.href = '/login.html'; });
+document.getElementById('btnLogout').addEventListener('click', () => { localStorage.removeItem(TOKEN_KEY); window.location.href = '/login.html?out=1'; });
+
+// ============ People (admin) ============
+const ROLE_LABEL = { viewer: 'Can view', editor: 'Can edit', admin: 'Admin' };
+const roleOptions = sel => Object.keys(ROLE_LABEL).map(r => '<option value="' + r + '"' + (r === sel ? ' selected' : '') + '>' + ROLE_LABEL[r] + '</option>').join('');
+async function loadPeople() {
+  const res = await apiFetch('/api/users');
+  if (!res) return;
+  if (!res.ok) { toast(await apiError(res, 'Could not load the list'), true); return; }
+  document.getElementById('peopleList').innerHTML = (await res.json()).map(p => {
+    const me = p.id === currentUser.id, em = escapeHtml(p.email);
+    return '<tr data-id="' + p.id + '" data-email="' + em + '"><td>' + em + '</td><td>'
+      + (me ? ROLE_LABEL[p.role] + ' (you)' : '<select aria-label="Access for ' + em + '">' + roleOptions(p.role) + '</select>')
+      + '</td><td>' + (p.last_login_at ? escapeHtml(fmtDate(p.last_login_at)) : 'Never') + '</td><td>'
+      + (me ? '' : '<button type="button" class="btn btn-danger" aria-label="Remove ' + em + '">Remove</button>') + '</td></tr>';
+  }).join('');
+}
+async function savePeople(path, method, body, msg) {
+  try {
+    const res = await apiFetch(path, { method, body: body && JSON.stringify(body) });
+    if (!res) return false;
+    if (res.ok) toast(msg); else toast(await apiError(res, 'Could not save'), true);
+    await loadPeople();
+    return res.ok;
+  } catch { toast('Could not save. Check your connection.', true); return false; }
+}
+function closePeople() { document.getElementById('modalPeople').classList.remove('show'); }
+document.getElementById('btnPeople').addEventListener('click', () => {
+  document.getElementById('peopleRole').innerHTML = roleOptions('viewer');
+  document.getElementById('modalPeople').classList.add('show');
+  loadPeople().catch(() => toast('Could not load the list', true));
+});
+document.getElementById('peopleClose').addEventListener('click', closePeople);
+document.getElementById('modalPeople').addEventListener('click', e => { if (e.target.id === 'modalPeople') closePeople(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closePeople(); });
+document.getElementById('peopleAdd').addEventListener('submit', async e => {
+  e.preventDefault();
+  const email = document.getElementById('peopleEmail');
+  if (await savePeople('/api/users', 'POST', { email: email.value, role: document.getElementById('peopleRole').value }, 'Access given')) email.value = '';
+});
+document.getElementById('peopleList').addEventListener('change', e => {
+  savePeople('/api/users/' + e.target.closest('tr').dataset.id + '/role', 'PATCH', { role: e.target.value }, 'Access changed');
+});
+document.getElementById('peopleList').addEventListener('click', e => {
+  if (!e.target.matches('button')) return;
+  const row = e.target.closest('tr');
+  if (confirm('Remove access for ' + row.dataset.email + '?')) savePeople('/api/users/' + row.dataset.id, 'DELETE', null, 'Access removed');
+});
 
 // ============ Schedule model ============
 function scheduleFor(site, year) { return (site.schedules && site.schedules[String(year)]) || {}; }
