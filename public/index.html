@@ -1447,8 +1447,8 @@ function renderCosts() {
   const un = feed.unmatched;
   document.getElementById('incomeNote').innerHTML = feed.status === 'loading' ? 'Reading SLA income...'
     : feed.status === 'off' ? 'SLA income is not linked to the O&amp;M Financial dashboard yet, so it can be typed in.'
-    : feed.status === 'down' ? '<span class="neg">The O&amp;M Financial dashboard could not be reached, so SLA income is missing.</span>'
-    : (feed.status === 'stale' ? '<span class="neg">The O&amp;M Financial dashboard could not be reached. Income is from ' + escapeHtml(fmtDate(feed.at)) + '.</span> ' : 'SLA income is read from the O&amp;M Financial dashboard. ')
+    : feed.status === 'down' ? '<span class="neg">SLA income could not be read from the O&amp;M Financial dashboard: ' + escapeHtml(feed.reason || 'no answer') + '.</span>'
+    : (feed.status === 'stale' ? '<span class="neg">SLA income could not be refreshed: ' + escapeHtml(feed.reason || 'no answer') + '. Showing income from ' + escapeHtml(fmtDate(feed.at)) + '.</span> ' : 'SLA income is read from the O&amp;M Financial dashboard. ')
       + (un.length ? '<b>' + plural(un.length, 'contract') + ' there could not be matched to a site here</b>, check the project number: ' + un.map(c => escapeHtml(c.client_name + (c.project_number ? ' (' + c.project_number + ')' : ' (no number)'))).join(', ') + '.' : '');
   document.getElementById('costHeading').textContent = 'Site costs, ' + viewYear;
   renderCostPills(rows); renderCostTable(rows); renderCostCharts(rows);

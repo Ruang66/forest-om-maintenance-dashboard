@@ -3,8 +3,25 @@ const { pool } = require('./db');
 // SLA income per site, read from the O&M Financial dashboard, which is the master for it.
 // Off until FINANCE_URL and FINANCE_TOKEN are set. The last good answer is kept in
 // income_feed, so the page still works when that dashboard is down.
-const URL_BASE = (process.env.FINANCE_URL || '').replace(/\/+$/, '');
-const TOKEN = process.env.FINANCE_TOKEN || '';
+const clean = v => (v || '').trim().replace(/^["']|["']$/g, '').trim();
+// Only the host is used, always over https (plain http only for a local test server)
+function base(v) {
+  try {
+    const u = new URL(/^https?:\/\//i.test(v) ? v : 'https://' + v);
+    return u.hostname === 'localhost' ? u.origin : 'https://' + u.host;
+  } catch (e) { return ''; }
+}
+const URL_SET = clean(process.env.FINANCE_URL);
+const URL_BASE = URL_SET ? base(URL_SET) : '';
+const TOKEN = clean(process.env.FINANCE_TOKEN);
+
+// Says which setting to look at, never its value
+function reasonFor(e) {
+  if (e.http === 401) return TOKEN.length < 32 ? 'the password in FINANCE_TOKEN is shorter than 32 characters' : 'the password was refused. FINANCE_TOKEN here and INCOME_API_TOKEN there must be identical, and both projects redeployed';
+  if (e.http) return 'it answered with error ' + e.http + '. Check FINANCE_URL';
+  if (e.name === 'TimeoutError') return 'it took too long to answer';
+  return e.message === 'unexpected answer' || e instanceof SyntaxError ? 'its answer was not income data. Check FINANCE_URL' : 'no connection. Check FINANCE_URL';
+}
 const FRESH_MS = 10 * 60 * 1000;
 
 // "24232b" is a second plant on project 24232. Site IDs must be unique, project numbers need not be.
@@ -40,7 +57,7 @@ async function readFeed(year) {
   if (saved && Date.now() - new Date(saved.fetched_at).getTime() < FRESH_MS) return { ...saved, stale: false };
   try {
     const res = await fetch(`${URL_BASE}/api/site-income?year=${year}`, { headers: { Authorization: 'Bearer ' + TOKEN }, redirect: 'error', signal: AbortSignal.timeout(6000) });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    if (!res.ok) throw Object.assign(new Error('HTTP ' + res.status), { http: res.status });
     const { contracts } = await res.json();
     if (!Array.isArray(contracts) || contracts.some(c => !Array.isArray(c.months) || c.months.length !== 12 || c.months.some(m => typeof m !== 'number'))) throw new Error('unexpected answer');
     const w = await pool.query(
@@ -50,17 +67,18 @@ async function readFeed(year) {
     return { ...w.rows[0], stale: false };
   } catch (e) {
     console.error('Income feed:', e.message);
-    return saved ? { ...saved, stale: true } : null;
+    return { ...(saved || {}), stale: true, reason: reasonFor(e) };
   }
 }
 
 async function siteIncome(year) {
-  if (!URL_BASE || !TOKEN) return { status: 'off', sites: {}, unmatched: [] };
+  if (!URL_SET && !TOKEN) return { status: 'off', sites: {}, unmatched: [] };
+  if (!URL_BASE || !TOKEN) return { status: 'down', reason: (TOKEN ? 'FINANCE_URL' : 'FINANCE_TOKEN') + ' is missing or not valid', sites: {}, unmatched: [] };
   const feed = await readFeed(year);
-  if (!feed) return { status: 'down', sites: {}, unmatched: [] };
+  if (!feed.contracts) return { status: 'down', reason: feed.reason, sites: {}, unmatched: [] };
   const { rows } = await pool.query('SELECT id, data FROM sites');
   const { matched, unmatched } = matchIncome(rows, feed.contracts);
-  return { status: feed.stale ? 'stale' : 'ok', at: feed.fetched_at, sites: matched, unmatched };
+  return { status: feed.stale ? 'stale' : 'ok', reason: feed.reason, at: feed.fetched_at, sites: matched, unmatched };
 }
 
 module.exports = { siteIncome, matchIncome };
