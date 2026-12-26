@@ -20,9 +20,10 @@ router.get('/', async (req, res) => {
      ORDER BY c.site_id, c.year, c.month_idx, c.component`
   );
   const finance = await pool.query('SELECT site_id, year, income_zar, budget_zar, clean_rate_zar, updated_at FROM site_finance ORDER BY site_id, year');
+  const data = await pool.query('SELECT year, monthly_zar, updated_at FROM data_cost ORDER BY year');
   const stamp = new Date().toISOString().slice(0, 10);
   res.setHeader('Content-Disposition', `attachment; filename="fe_om_backup_${stamp}.json"`);
-  res.json({ exported_at: new Date().toISOString(), sites: sites.rows, done_records: done.rows, activity_costs: costs.rows, site_finance: finance.rows });
+  res.json({ exported_at: new Date().toISOString(), sites: sites.rows, done_records: done.rows, activity_costs: costs.rows, site_finance: finance.rows, data_cost: data.rows });
 });
 
 module.exports = router;

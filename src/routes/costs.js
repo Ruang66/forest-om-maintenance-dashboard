@@ -35,7 +35,8 @@ function amount(v, max) {
   return { ok: true, value: Math.round(n * 100) / 100 };
 }
 
-// Set what one activity cost (cleans) or how many days it took (inspections).
+// Set what one activity cost (cleans), how many days it took (inspections), or what
+// equipment was hired for the site that month (equip).
 // Sending all fields empty removes the record, so the site rate applies again.
 router.put('/', async (req, res) => {
   const { site_id, component } = req.body || {};
@@ -43,7 +44,7 @@ router.put('/', async (req, res) => {
   const m = Number(req.body && req.body.month_idx);
   if (!site_id || !Number.isInteger(m) || m < 0 || m > 11) return res.status(400).json({ error: 'site_id and month_idx (0-11) required' });
   if (!isValidYear(year)) return res.status(400).json({ error: 'Invalid year' });
-  if (!['cln', 'insp'].includes(component)) return res.status(400).json({ error: 'component must be cln or insp' });
+  if (!['cln', 'insp', 'equip'].includes(component)) return res.status(400).json({ error: 'component must be cln, insp or equip' });
   const cost = amount(req.body.cost_zar, 10000000);
   const days = amount(req.body.days_on_site, 60);
   if (!cost.ok) return res.status(400).json({ error: 'Cost must be a rand amount from 0 to 10 000 000' });
@@ -51,6 +52,7 @@ router.put('/', async (req, res) => {
   // An inspection by Forest staff carries days; only one by a contractor carries a rand value
   const external = component === 'insp' && req.body.external === true;
   if (component === 'insp' && !external && cost.value != null) return res.status(400).json({ error: 'An inspection by Forest staff records days on site, not a cost' });
+  if (component === 'equip' && days.value != null) return res.status(400).json({ error: 'Equipment records a cost, not days' });
   const note = typeof req.body.note === 'string' && req.body.note.trim() ? req.body.note.trim().slice(0, 500) : null;
   const key = `${site_id}::${year}::${m}::${component}`;
 

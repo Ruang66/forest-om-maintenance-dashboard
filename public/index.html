@@ -285,7 +285,7 @@ footer.bot { background:#fff; border-top:1px solid var(--line); padding:7px 20px
 td.s-kwh { text-align:right; color:var(--ink-2); font-variant-numeric:tabular-nums; }
 .kpi.loss .val { color:var(--danger); }
 .cost-scroll { scroll-padding:44px 0 64px; overflow:auto; max-height:62vh; margin-top:10px; border:1px solid var(--line); border-radius:8px; }
-table.ct { width:100%; min-width:1130px; border-collapse:separate; border-spacing:0; font-size:12.5px; }
+table.ct { width:100%; min-width:1240px; border-collapse:separate; border-spacing:0; font-size:12.5px; }
 table.ct th { position:sticky; top:0; z-index:3; background:var(--surface-2); color:var(--ink-2); font-size:11.5px; font-weight:500; text-align:right; padding:8px 10px; border-bottom:1px solid var(--fe-grey); white-space:nowrap; }
 table.ct th button { background:none; border:none; font:inherit; color:inherit; cursor:pointer; padding:0; }
 table.ct th button:hover, table.ct th.on button { color:var(--fe-blue); font-weight:700; }
@@ -312,8 +312,11 @@ input.cell.bad { border-color:var(--danger); }
 .cost-row.c4 { grid-template-columns:130px 150px 130px 1fr; }
 .cost-row .fi { padding:6px 8px; }
 .cost-row .cr-when b { color:var(--fe-blue); margin-right:4px; }
+.cost-row.eq { grid-template-columns:130px 130px 1fr; }
+.data-cost { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:12.5px; color:var(--ink-2); margin-top:10px; }
+.data-cost input.cell { width:100px; }
 .muted-note { font-size:12px; color:var(--ink-3); margin:4px 0; }
-@media (max-width:700px) { .cost-row, .cost-row.c4 { grid-template-columns:1fr 1fr; } }
+@media (max-width:700px) { .cost-row, .cost-row.c4, .cost-row.eq { grid-template-columns:1fr 1fr; } }
 @media (max-width:760px) {
   header.top { padding:10px 16px; } .filters, .kpis { padding-left:16px; padding-right:16px; }
   .cards { grid-template-columns:1fr; } .user-badge { display:none; }
@@ -435,9 +438,10 @@ input.cell.bad { border-color:var(--danger); }
           <div class="pills" id="costPills"></div>
           <button class="linkbtn" id="btnCostCsv">Download for Excel</button>
         </div>
+        <div class="data-cost"><label for="dataCost"><b>Data, all sites, per month</b></label><input class="cell" id="dataCost" inputmode="decimal"><span id="dataShare"></span></div>
         <div class="cost-scroll" id="costTable"></div>
         <div class="note-line" id="incomeNote"></div>
-        <div class="note-line">Profit is SLA income less cleans and contractor inspections. Forest staff time is not a cost here, it is shown as days on site. <b>est.</b> means a clean is done but its invoice is not recorded yet, so the rate is used.</div>
+        <div class="note-line">Profit is SLA income less cleans, contractor inspections, on-site equipment and the site's share of data. Forest staff time is not a cost here, it is shown as days on site. <b>est.</b> means a clean is done but its invoice is not recorded yet, so the rate is used.</div>
       </div>
       <div class="card">
         <h3>Profit by site</h3><div class="desc">Expected for the full year, lowest first.</div>
@@ -546,6 +550,9 @@ input.cell.bad { border-color:var(--danger); }
     <div id="cm_cleans"></div>
     <div class="section-title">Inspections<span>Forest staff: days on site. Contractor: what it cost.</span></div>
     <div id="cm_insps"></div>
+    <div class="section-title">On-site equipment<span>Scaffolding, lifts and other hire. One amount per month, excl. VAT.</span></div>
+    <div id="cm_equip"></div>
+    <button type="button" class="linkbtn" id="cmAddEquip" style="margin-top:8px">+ Add equipment</button>
     <div class="modal-actions">
       <button class="btn btn-secondary" id="cmCancel">Cancel</button>
       <button class="btn btn-primary" id="cmSave">Save</button>
@@ -596,7 +603,7 @@ const PROVINCE_MAP = {
   'ec':'Eastern Cape','eastern cape':'Eastern Cape','nc':'Northern Cape','northern cape':'Northern Cape'
 };
 
-let state = { sites: [], done: {}, costs: {}, finance: {}, income: {} };
+let state = { sites: [], done: {}, costs: {}, finance: {}, dataCost: {}, income: {} };
 let currentUser = null;
 let viewYear = CURRENT_YEAR;
 let activeView = 'calendar';
@@ -625,13 +632,14 @@ async function loadData(quiet) {
   if (quiet) views.forEach(v => v.classList.add('loading'));
   try {
     // Costs are for editors and admins only; viewers never ask for them
-    const [sitesRes, doneRes, costsRes, financeRes] = await Promise.all([apiFetch('/api/sites'), apiFetch('/api/done'), isViewer() ? null : apiFetch('/api/costs'), isViewer() ? null : apiFetch('/api/finance')]);
+    const [sitesRes, doneRes, costsRes, financeRes, dataRes] = await Promise.all([apiFetch('/api/sites'), apiFetch('/api/done'), isViewer() ? null : apiFetch('/api/costs'), isViewer() ? null : apiFetch('/api/finance'), isViewer() ? null : apiFetch('/api/finance/data')]);
     if (!sitesRes || !doneRes) return;
-    if (!sitesRes.ok || !doneRes.ok || (costsRes && !costsRes.ok) || (financeRes && !financeRes.ok)) throw new Error('load failed');
+    if (!sitesRes.ok || !doneRes.ok || (costsRes && !costsRes.ok) || (financeRes && !financeRes.ok) || (dataRes && !dataRes.ok)) throw new Error('load failed');
     state.sites = await sitesRes.json();
     state.done = await doneRes.json();
     state.costs = costsRes ? await costsRes.json() : {};
     state.finance = financeRes ? await financeRes.json() : {};
+    state.dataCost = dataRes ? await dataRes.json() : {};
     state.income = {};
     lastLoadAt = Date.now();
     renderAll();
@@ -1308,6 +1316,12 @@ async function loadIncome(year, again) {
   state.income[year] = res && res.ok ? await res.json() : { status: 'down', sites: {}, unmatched: [] };
   if (activeView === 'costs' && year === viewYear && !document.activeElement.matches('input.cell')) renderViews();
 }
+// The monthly data bill is shared equally by every site on the dashboard, whatever is filtered
+function dataCostFor(year) {
+  const from = Object.keys(state.dataCost).map(Number).filter(y => y <= year).sort((a, b) => b - a)[0];
+  return from == null ? { value: null } : { value: state.dataCost[from], own: from === year, from };
+}
+function monthsGone(year) { return year < CURRENT_YEAR ? 12 : year > CURRENT_YEAR ? 0 : CURRENT_MONTH_IDX + 1; }
 function siteCost(s, year) {
   const income = incomeFor(s.id, year), budget = financeValue(s.id, year, 'budget_zar'), rate = financeValue(s.id, year, 'clean_rate_zar');
   const items = siteItems(s, year).map(i => {
@@ -1321,7 +1335,10 @@ function siteCost(s, year) {
   const live = items.filter(i => i.costed && (i.status === 'done' || year >= CURRENT_YEAR));
   const done = live.filter(i => i.status === 'done'), todo = live.filter(i => i.status !== 'done');
   const cleans = items.filter(i => i.isClean), cleansDone = cleans.filter(i => i.status === 'done'), priced = cleansDone.filter(i => i.value != null);
-  const spent = sum(done), toCome = sum(todo), total = spent + toCome;
+  const gone = monthsGone(year), dataMonth = (dataCostFor(year).value || 0) / (state.sites.length || 1);
+  const equipIn = (a, b) => MONTHS.reduce((t, _, i) => { const rec = i >= a && i < b && costRec(s.id, year, i, 'equip'); return t + ((rec && rec.cost_zar) || 0); }, 0);
+  const equip = equipIn(0, 12), data = dataMonth * 12;
+  const spent = sum(done) + equipIn(0, gone) + dataMonth * gone, toCome = sum(todo) + equipIn(gone, 12) + dataMonth * (12 - gone), total = spent + toCome;
   const panels = num(s.modules) > 0 ? num(s.modules) : null;
   const kwp = parseAmount(s.capacity_kwp) > 0 ? parseAmount(s.capacity_kwp) : null;
   const missing = [];
@@ -1334,7 +1351,7 @@ function siteCost(s, year) {
   const staff = items.filter(i => !i.isClean && !i.external && i.status === 'done');
   return {
     site: s, income, budget, rate, items, cleans, cleansDone: cleansDone.length, priced, panels, kwp, missing, ready,
-    spent, estimated: sum(done.filter(i => i.actual == null)), toCome, total,
+    equip, data, spent, estimated: sum(done.filter(i => i.actual == null)), toCome, total,
     costKnown: !missing.some(m => m !== 'income'),
     profit: ready ? income.value - total : null,
     margin: ready && income.value ? (income.value - total) / income.value : null,
@@ -1386,7 +1403,8 @@ const COST_COLS = [
   { key: 'budget_zar', label: 'Budget', v: r => r.budget.value, tip: 'What you plan to spend on this site in this year' },
   { key: 'clean_rate_zar', label: 'Rate per clean', v: r => r.rate.value, tip: 'Agreed price for one clean, travel included' },
   { key: 'cleans', label: 'Cleans done', v: r => r.cleans.length ? r.cleansDone / r.cleans.length : null },
-  { key: 'spent', label: 'Spent', v: r => r.spent },
+  { key: 'equip', label: 'On-site equipment', v: r => r.equip || null, tip: 'Scaffolding, lifts and other hire for the year' },
+  { key: 'spent', label: 'Spent', v: r => r.spent, tip: 'Cleans, contractor inspections, equipment and data up to this month' },
   { key: 'toCome', label: 'Still to come', v: r => r.toCome },
   { key: 'profit', label: 'Profit', v: r => r.profit, tip: 'SLA income less spent and still to come' },
   { key: 'watt', label: 'Cost per watt', v: r => r.costKnown && r.kwp ? r.total / (r.kwp * 1000) : null, tip: 'Cost for the year divided by the size of the plant in watts' }
@@ -1394,6 +1412,7 @@ const COST_COLS = [
 const NEED_TEXT = { schedule: 'nothing planned', income: 'needs income', rate: 'needs a rate', 'inspection cost': 'needs inspection cost' };
 function outCell(r, key) {
   if (key === 'cleans') return r.cleans.length ? r.cleansDone + ' of ' + r.cleans.length : '<span class="needs">none planned</span>';
+  if (key === 'equip') return '<button type="button" class="' + (r.equip ? 'sitebtn' : 'linkbtn') + '" data-open="' + escapeHtml(r.site.id) + '" aria-label="On-site equipment, ' + escapeHtml(r.site.name) + '">' + (r.equip ? fmtR(r.equip) : 'Add') + '</button>';
   if (key === 'spent') return fmtR(r.spent) + (r.estimated ? '<small>' + (r.estimated === r.spent ? 'all est.' : fmtR(r.estimated) + ' est.') + '</small>' : '');
   if (key === 'toCome') return fmtR(r.toCome) + (r.costKnown && r.budget.value != null && r.total > r.budget.value ? '<small class="neg">' + fmtR(r.total - r.budget.value) + ' over budget</small>' : '');
   if (key === 'profit') return r.profit == null ? '<span class="needs">' + NEED_TEXT[r.missing[0]] + '</span>' : '<span class="' + (r.profit < 0 ? 'neg' : 'pos') + '">' + fmtR(r.profit) + '</span>' + (r.margin == null ? '' : '<small>' + Math.round(r.margin * 100) + '%</small>');
@@ -1410,9 +1429,9 @@ function inputCell(r, key) {
 }
 function footHtml(rows) {
   const t = costTotals(rows), r = t.ready, s = f => fmtR(total(r, f));
-  if (!r.length) return '<td colspan="11">Totals show once a site has its income and rate</td>';
+  if (!r.length) return '<td colspan="12">Totals show once a site has its income and rate</td>';
   const w = r.filter(x => x.kwp), kw = total(w, x => x.kwp);
-  return '<td>Total</td><td>' + plural(r.length, 'site') + '<small>with all figures in</small></td><td>' + total(r, x => x.panels).toLocaleString('en-ZA') + '</td><td>' + s(x => x.income.value) + '</td><td>' + s(x => x.budget.value) + '</td><td></td><td>' + total(r, x => x.cleansDone) + ' of ' + total(r, x => x.cleans.length) + '</td><td>' + s(x => x.spent) + '</td><td>' + s(x => x.toCome) + '</td><td><span class="' + (t.profit < 0 ? 'neg' : 'pos') + '">' + fmtR(t.profit) + '</span></td><td>' + (kw ? fmtR2(total(w, x => x.total) / (kw * 1000)) : '-') + '</td>';
+  return '<td>Total</td><td>' + plural(r.length, 'site') + '<small>with all figures in</small></td><td>' + total(r, x => x.panels).toLocaleString('en-ZA') + '</td><td>' + s(x => x.income.value) + '</td><td>' + s(x => x.budget.value) + '</td><td></td><td>' + total(r, x => x.cleansDone) + ' of ' + total(r, x => x.cleans.length) + '</td><td>' + s(x => x.equip) + '</td><td>' + s(x => x.spent) + '</td><td>' + s(x => x.toCome) + '</td><td><span class="' + (t.profit < 0 ? 'neg' : 'pos') + '">' + fmtR(t.profit) + '</span></td><td>' + (kw ? fmtR2(total(w, x => x.total) / (kw * 1000)) : '-') + '</td>';
 }
 function filteredCostRows(rows) {
   const list = rows.filter(r => costFilter === 'all' || (costFilter === 'ready' ? r.ready : costFilter === 'needs' ? !r.ready : r.profit != null && r.profit < 0));
@@ -1434,7 +1453,7 @@ function renderCostTable(rows) {
   el.innerHTML = '<table class="ct"><thead><tr>' + COST_COLS.map(c => '<th class="' + (costSort.key === c.key ? 'on' : '') + '"' + (c.tip ? ' title="' + escapeHtml(c.tip) + '"' : '') + '><button type="button" data-sort="' + c.key + '">' + escapeHtml(c.label) + (costSort.key === c.key ? (costSort.dir > 0 ? ' \u2191' : ' \u2193') : '') + '</button></th>').join('') + '</tr></thead><tbody>'
     + (list.length ? list.map(r => '<tr data-row="' + escapeHtml(r.site.id) + '"><td>' + escapeHtml(projectNo(r.site)) + '</td><td><button type="button" class="sitebtn" data-open="' + escapeHtml(r.site.id) + '" title="Record invoices and days on site">' + escapeHtml(r.site.name) + '</button><small>' + escapeHtml(r.site.contractor || 'No contractor') + (r.kwp ? ', ' + fmtN(r.kwp) + ' kWp' : '') + '</small></td>'
       + '<td>' + inputCell(r, 'panels') + '</td><td>' + inputCell(r, 'income_zar') + '</td><td>' + inputCell(r, 'budget_zar') + '</td><td>' + inputCell(r, 'clean_rate_zar') + '<small data-out="perPanel">' + outCell(r, 'perPanel') + '</small></td>'
-      + ['cleans', 'spent', 'toCome', 'profit', 'watt'].map(k => '<td>' + out(r, k) + '</td>').join('') + '</tr>').join('') : '<tr><td colspan="11" class="empty-state">No sites here.</td></tr>')
+      + ['cleans', 'equip', 'spent', 'toCome', 'profit', 'watt'].map(k => '<td>' + out(r, k) + '</td>').join('') + '</tr>').join('') : '<tr><td colspan="12" class="empty-state">No sites here.</td></tr>')
     + '</tbody><tfoot><tr id="costFoot">' + footHtml(list) + '</tr></tfoot></table>';
   el.scrollTop = keep;
 }
@@ -1486,12 +1505,34 @@ costTableEl.addEventListener('click', e => {
   if (s) { const k = s.dataset.sort; costSort = { key: k, dir: costSort.key === k ? -costSort.dir : 1 }; renderCostTable(costRows()); }
   else if (o) openCostModal(o.dataset.open);
 });
+function renderDataCost() {
+  const d = dataCostFor(viewYear), el = document.getElementById('dataCost'), n = state.sites.length;
+  if (document.activeElement !== el) el.value = d.own ? fmtR(d.value) : '';
+  el.placeholder = d.value != null ? fmtR(d.value) : 'Add';
+  document.getElementById('dataShare').textContent = d.value == null ? 'Shared equally between all sites' : fmtR(d.value / n) + ' per site a month, ' + fmtR(d.value * 12 / n) + ' a year. Shared equally between ' + plural(n, 'site') + '.';
+}
+const dataCostEl = document.getElementById('dataCost');
+dataCostEl.addEventListener('focus', () => { const v = parseAmount(dataCostEl.value); if (v != null && !Number.isNaN(v)) dataCostEl.value = String(v).replace('.', ','); dataCostEl.select(); });
+dataCostEl.addEventListener('keydown', e => { if (e.key === 'Enter') dataCostEl.blur(); });
+dataCostEl.addEventListener('blur', async () => {
+  const v = parseAmount(dataCostEl.value), year = viewYear, own = state.dataCost[year] ?? null;
+  dataCostEl.classList.toggle('bad', Number.isNaN(v));
+  if (Number.isNaN(v)) { toast('Type an amount, for example 6000', true); return; }
+  if (v !== own) {
+    const res = await apiFetch('/api/finance/data', { method: 'PUT', body: JSON.stringify({ year, value: v }) }).catch(() => ({ ok: false, json: async () => ({ error: 'no connection' }) }));
+    if (!res) return;
+    if (!res.ok) { dataCostEl.classList.add('bad'); toast('Not saved: ' + await apiError(res, 'error'), true); return; }
+    if (v == null) delete state.dataCost[year]; else state.dataCost[year] = v;
+    toast('Saved');
+  }
+  if (activeView === 'costs') { if (v !== own) renderViews(); else renderDataCost(); }
+});
 document.getElementById('costPills').addEventListener('click', e => { const b = e.target.closest('[data-cf]'); if (b) { costFilter = b.dataset.cf; renderCosts(); } });
 document.getElementById('btnCostCsv').addEventListener('click', () => {
   const q = v => { const s = String(v == null ? '' : v); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const n = v => v == null ? '' : Math.round(v * 100) / 100;
-  const head = ['Project number', 'Site', 'Contractor', 'kWp', 'Panels', 'SLA income', 'Budget', 'Rate per clean', 'Cleans planned', 'Cleans done', 'Spent', 'Of which estimated', 'Still to come', 'Profit', 'Average per clean', 'Cost per panel per clean', 'Cost per Wp', 'Forest staff days on site', 'Missing'];
-  const lines = filteredCostRows(costRows()).map(r => [projectNo(r.site), r.site.name, r.site.contractor, r.kwp, r.panels, r.income.value, r.budget.value, r.rate.value, r.cleans.length, r.cleansDone, n(r.spent), n(r.estimated), n(r.toCome), n(r.profit), n(r.avgClean), n(r.perPanel), r.costKnown && r.kwp ? Math.round(r.total / (r.kwp * 1000) * 10000) / 10000 : '', r.days, r.missing.join(' and ')]);
+  const head = ['Project number', 'Site', 'Contractor', 'kWp', 'Panels', 'SLA income', 'Budget', 'Rate per clean', 'Cleans planned', 'Cleans done', 'On-site equipment', 'Data share', 'Spent', 'Of which estimated', 'Still to come', 'Profit', 'Average per clean', 'Cost per panel per clean', 'Cost per Wp', 'Forest staff days on site', 'Missing'];
+  const lines = filteredCostRows(costRows()).map(r => [projectNo(r.site), r.site.name, r.site.contractor, r.kwp, r.panels, r.income.value, r.budget.value, r.rate.value, r.cleans.length, r.cleansDone, n(r.equip), n(r.data), n(r.spent), n(r.estimated), n(r.toCome), n(r.profit), n(r.avgClean), n(r.perPanel), r.costKnown && r.kwp ? Math.round(r.total / (r.kwp * 1000) * 10000) / 10000 : '', r.days, r.missing.join(' and ')]);
   downloadBlob(new Blob(['\ufeff' + [head, ...lines].map(l => l.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'FE_OM_Costs_' + viewYear + '.csv');
 });
 
@@ -1556,7 +1597,7 @@ function renderCosts() {
     : (feed.status === 'stale' ? '<span class="neg">SLA income could not be refreshed: ' + escapeHtml(feed.reason || 'no answer') + '. Showing income from ' + escapeHtml(fmtDate(feed.at)) + '.</span> ' : 'SLA income is read from the O&amp;M Financial dashboard. ')
       + (un.length ? '<b>' + plural(un.length, 'contract') + ' there could not be matched to a site here</b>, check the project number: ' + un.map(c => escapeHtml(c.client_name + (c.project_number ? ' (' + c.project_number + ')' : ' (no number)'))).join(', ') + '.' : '');
   document.getElementById('costHeading').textContent = 'Site costs, ' + viewYear;
-  renderCostPills(rows); renderCostTable(rows); renderCostCharts(rows);
+  renderDataCost(); renderCostPills(rows); renderCostTable(rows); renderCostCharts(rows);
   document.getElementById('siteCount').innerHTML = 'Showing <strong>' + rows.length + '</strong> of ' + state.sites.length + ' sites';
 }
 
@@ -1569,6 +1610,19 @@ function costLine(it, isClean, rate) {
   const days = isClean ? '' : '<select class="fi" data-f="external" aria-label="Done by"><option value="">Forest staff</option><option value="1"' + (ext ? ' selected' : '') + '>Contractor</option></select><input class="fi" inputmode="decimal" data-f="days_on_site" value="' + (rec.days_on_site != null ? fmtN(rec.days_on_site) : '') + '" placeholder="Days" aria-label="Days on site"' + (ext ? ' style="display:none"' : '') + '>';
   return '<div class="cost-row' + (isClean ? ' c4' : '') + '" data-key="' + escapeHtml(key) + '"><div class="cr-when"><b>' + MONTHS[it.idx] + '</b>' + escapeHtml(it.label) + '</div>' + status + days + amt + '<input class="fi" data-f="note" maxlength="500" value="' + escapeHtml(rec.note || '') + '" placeholder="Invoice number or note" aria-label="Note"></div>';
 }
+// idx null = a new line, where the month is still to be chosen
+function equipLine(idx, months) {
+  const key = doneKey(costSiteId, viewYear, idx == null ? 'new' : idx, 'equip'), rec = state.costs[key] || {};
+  const when = idx != null ? '<div class="cr-when"><b>' + MONTHS[idx] + '</b>Equipment</div>'
+    : '<select class="fi" data-f="month" aria-label="Month">' + months.map(i => '<option value="' + i + '"' + (i === CURRENT_MONTH_IDX ? ' selected' : '') + '>' + MONTHS[i] + '</option>').join('') + '</select>';
+  return '<div class="cost-row eq" data-key="' + escapeHtml(key) + '">' + when + '<input class="fi" inputmode="decimal" data-f="cost_zar" value="' + (rec.cost_zar != null ? fmtR2(rec.cost_zar) : '') + '" placeholder="Amount" aria-label="Amount in rand"><input class="fi" data-f="note" maxlength="500" value="' + escapeHtml(rec.note || '') + '" placeholder="What was hired, invoice number" aria-label="Note"></div>';
+}
+document.getElementById('cmAddEquip').addEventListener('click', () => {
+  const box = document.getElementById('cm_equip'), free = MONTHS.map((_, i) => i).filter(i => !state.costs[doneKey(costSiteId, viewYear, i, 'equip')]);
+  if (!free.length) { toast('Every month already has an equipment line. Change the amount there.', true); return; }
+  box.insertAdjacentHTML('beforeend', equipLine(null, free));
+  box.lastElementChild.querySelector('[data-f="cost_zar"]').focus();
+});
 function openCostModal(siteId) {
   const site = state.sites.find(s => String(s.id) === String(siteId));
   if (!site || isViewer()) return;
@@ -1577,10 +1631,11 @@ function openCostModal(siteId) {
   document.getElementById('costTitle').textContent = projectNo(site) + ' ' + site.name + ', ' + viewYear;
   document.getElementById('costSub').textContent = (site.contractor || 'No contractor') + (c.rate.value != null ? ', ' + fmtR(c.rate.value) + ' per clean' : ', no rate set yet');
   const on = new Set(c.items.map(i => i.idx + ':' + i.comp)), prefix = site.id + '::' + viewYear + '::';
-  const orphans = Object.keys(state.costs).filter(k => k.startsWith(prefix)).map(k => k.slice(prefix.length).split('::')).filter(([i, comp]) => !on.has(i + ':' + comp)).map(([i, comp]) => ({ idx: +i, comp, isClean: comp === 'cln', label: comp === 'cln' ? 'Clean' : 'Inspection', status: null }));
+  const orphans = Object.keys(state.costs).filter(k => k.startsWith(prefix)).map(k => k.slice(prefix.length).split('::')).filter(([i, comp]) => comp !== 'equip' && !on.has(i + ':' + comp)).map(([i, comp]) => ({ idx: +i, comp, isClean: comp === 'cln', label: comp === 'cln' ? 'Clean' : 'Inspection', status: null }));
   const list = c.items.concat(orphans), html = clean => list.filter(i => i.isClean === clean).map(i => costLine(i, clean, c.rate.value)).join('');
   document.getElementById('cm_cleans').innerHTML = html(true) || '<p class="muted-note">No cleans planned.</p>';
   document.getElementById('cm_insps').innerHTML = html(false) || '<p class="muted-note">No inspections planned.</p>';
+  document.getElementById('cm_equip').innerHTML = MONTHS.map((_, i) => costRec(site.id, viewYear, i, 'equip') ? equipLine(i) : '').join('');
   document.getElementById('modalCosts').classList.add('show');
 }
 function closeCostModal() { document.getElementById('modalCosts').classList.remove('show'); costSiteId = null; }
@@ -1594,9 +1649,15 @@ document.getElementById('cmCancel').addEventListener('click', closeCostModal);
 document.getElementById('modalCosts').addEventListener('click', e => { if (e.target.id === 'modalCosts') closeCostModal(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('modalCosts').classList.contains('show')) closeCostModal(); });
 document.getElementById('cmSave').addEventListener('click', async () => {
-  const btn = document.getElementById('cmSave'), changes = [];
+  const btn = document.getElementById('cmSave'), changes = [], added = new Set();
   for (const row of document.querySelectorAll('#modalCosts .cost-row')) {
     const get = f => { const i = row.querySelector('[data-f="' + f + '"]'); return i ? i.value.trim() : ''; };
+    if (get('month')) {
+      if (!get('cost_zar') && !get('note')) continue;
+      row.dataset.key = doneKey(costSiteId, viewYear, get('month'), 'equip');
+      if (added.has(row.dataset.key)) { toast('Two equipment lines are for ' + MONTHS[+get('month')] + '. Add them together on one line.', true); return; }
+      added.add(row.dataset.key);
+    }
     const isInsp = row.dataset.key.endsWith('::insp'), external = isInsp && get('external') === '1', prev = state.costs[row.dataset.key] || {};
     const next = { external, cost_zar: isInsp && !external ? null : parseAmount(get('cost_zar')), days_on_site: isInsp && !external ? parseAmount(get('days_on_site')) : null, note: get('note') || null };
     if (Number.isNaN(next.cost_zar) || Number.isNaN(next.days_on_site)) { toast('Check the amounts and days, one is not a number', true); return; }
