@@ -441,7 +441,7 @@ input.cell.bad { border-color:var(--danger); }
         <div class="data-cost"><label for="dataCost"><b>Data, all sites, per month</b></label><input class="cell" id="dataCost" inputmode="decimal"><span id="dataShare"></span></div>
         <div class="cost-scroll" id="costTable"></div>
         <div class="note-line" id="incomeNote"></div>
-        <div class="note-line">Profit is SLA income less cleans, contractor inspections, on-site equipment and the site's share of data. Forest staff time is not a cost here, it is shown as days on site. <b>est.</b> means a clean is done but its invoice is not recorded yet, so the rate is used.</div>
+        <div class="note-line">Profit is SLA income less cleans, contractor inspections, on-site equipment and the site's share of data. Forest staff time is not a cost here, it is shown as days on site. <b>est.</b> means a clean is done but its invoice is not recorded yet, so the rate is used, or the average of the site's other invoices if there is no rate.</div>
       </div>
       <div class="card">
         <h3>Profit by site</h3><div class="desc">Expected for the full year, lowest first.</div>
@@ -1331,10 +1331,13 @@ function siteCost(s, year) {
     return { ...i, isClean, external, actual, cost: rec, costed: isClean || external, value: actual != null ? actual : isClean ? rate.value : null };
   });
   const sum = list => list.reduce((a, i) => a + (i.value || 0), 0);
+  // A clean with no invoice and no rate is estimated from this site's other invoices for the year
+  const invoiced = items.filter(i => i.isClean && i.actual != null);
+  if (rate.value == null && invoiced.length) items.forEach(i => { if (i.isClean && i.value == null) { i.value = sum(invoiced) / invoiced.length; i.guess = true; } });
   // Work that was never done in a year that has passed is not going to cost anything
   const live = items.filter(i => i.costed && (i.status === 'done' || year >= CURRENT_YEAR));
   const done = live.filter(i => i.status === 'done'), todo = live.filter(i => i.status !== 'done');
-  const cleans = items.filter(i => i.isClean), cleansDone = cleans.filter(i => i.status === 'done'), priced = cleansDone.filter(i => i.value != null);
+  const cleans = items.filter(i => i.isClean), cleansDone = cleans.filter(i => i.status === 'done'), priced = cleansDone.filter(i => i.value != null && !i.guess);
   const gone = monthsGone(year), dataMonth = (dataCostFor(year).value || 0) / (state.sites.length || 1);
   const equipIn = (a, b) => MONTHS.reduce((t, _, i) => { const rec = i >= a && i < b && costRec(s.id, year, i, 'equip'); return t + ((rec && rec.cost_zar) || 0); }, 0);
   const equip = equipIn(0, 12), data = dataMonth * 12;
@@ -1409,7 +1412,7 @@ const COST_COLS = [
   { key: 'profit', label: 'Profit', v: r => r.profit, tip: 'SLA income less spent and still to come' },
   { key: 'watt', label: 'Cost per watt', v: r => r.costKnown && r.kwp ? r.total / (r.kwp * 1000) : null, tip: 'Cost for the year divided by the size of the plant in watts' }
 ];
-const NEED_TEXT = { schedule: 'nothing planned', income: 'needs income', rate: 'needs a rate', 'inspection cost': 'needs inspection cost' };
+const NEED_TEXT = { schedule: 'nothing planned', income: 'needs income', rate: 'needs a rate or invoice', 'inspection cost': 'needs inspection cost' };
 function outCell(r, key) {
   if (key === 'cleans') return r.cleans.length ? r.cleansDone + ' of ' + r.cleans.length : '<span class="needs">none planned</span>';
   if (key === 'equip') return '<button type="button" class="' + (r.equip ? 'sitebtn' : 'linkbtn') + '" data-open="' + escapeHtml(r.site.id) + '" aria-label="On-site equipment, ' + escapeHtml(r.site.name) + '">' + (r.equip ? fmtR(r.equip) : 'Add') + '</button>';
