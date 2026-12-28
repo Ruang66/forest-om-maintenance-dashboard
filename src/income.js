@@ -33,12 +33,16 @@ function projectNumber(site) {
 
 const words = s => (String(s || '').toLowerCase().match(/[a-z0-9]{4,}/g) || []).map(w => w.slice(0, 5));
 
+// Phases such as "24223 (b)" or "26014 (a) and (b)" fall back to the number before the brackets
+const baseNumber = no => no.replace(/^([A-Z]{0,4}\d{5})\s*\([A-Z]\).*$/, '$1');
+
 // By project number. When plants share a number, the names decide, and a tie is left unmatched.
 function matchIncome(sites, contracts) {
   const matched = {}, unmatched = [];
   for (const c of contracts) {
     const no = String(c.project_number || '').trim().toUpperCase();
     let hits = no ? sites.filter(s => projectNumber(s) === no) : [];
+    if (no && !hits.length) hits = sites.filter(s => { const n = projectNumber(s); return baseNumber(n) === no || n === baseNumber(no); });
     if (hits.length > 1) {
       const w = new Set(words(c.client_name));
       const scored = hits.map(s => ({ s, n: words(s.data.name).filter(x => w.has(x)).length })).sort((a, b) => b.n - a.n);

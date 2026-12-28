@@ -290,7 +290,7 @@ table.ct th { position:sticky; top:0; z-index:3; background:var(--surface-2); co
 table.ct th button { background:none; border:none; font:inherit; color:inherit; cursor:pointer; padding:0; }
 table.ct th button:hover, table.ct th.on button { color:var(--fe-blue); font-weight:700; }
 table.ct td { padding:5px 10px; border-bottom:1px solid var(--line); text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; background:#fff; }
-table.ct th:first-child, table.ct td:first-child { text-align:left; position:sticky; left:0; z-index:2; width:92px; min-width:92px; color:var(--ink-2); }
+table.ct th:first-child, table.ct td:first-child { text-align:left; position:sticky; left:0; z-index:2; width:92px; min-width:92px; color:var(--ink-2); white-space:normal; }
 table.ct th:nth-child(2), table.ct td:nth-child(2) { text-align:left; position:sticky; left:92px; z-index:2; min-width:200px; }
 table.ct th:first-child, table.ct th:nth-child(2) { z-index:4; }
 table.ct td small { display:block; font-size:10.5px; color:var(--ink-3); }
@@ -1910,7 +1910,7 @@ document.getElementById('btnSavePlant').addEventListener('click', async () => {
   const id = document.getElementById('np_id').value.trim();
   const name = document.getElementById('np_name').value.trim();
   if (!id || !name) { toast('Site ID and name are required', true); return; }
-  if (!/^[A-Za-z0-9_-]+$/.test(id)) { toast('Site ID may only contain letters, numbers, - and _', true); return; }
+  if (!/^[A-Za-z0-9_-][A-Za-z0-9 ()_-]{0,39}$/.test(id)) { toast('Site ID may only contain letters, numbers, spaces, brackets, - and _', true); return; }
   const contractor = document.getElementById('np_contractor').value;
   const latVal = document.getElementById('np_lat').value, lngVal = document.getElementById('np_lng').value;
   const details = {
@@ -1956,7 +1956,7 @@ document.getElementById('btnRenameId').addEventListener('click', async () => {
   if (typed == null) return;
   const newId = typed.trim();
   if (!newId || newId === String(site.id)) return;
-  if (!/^[A-Za-z0-9_-]+$/.test(newId)) { toast('Site ID may only contain letters, numbers, - and _', true); return; }
+  if (!/^[A-Za-z0-9_-][A-Za-z0-9 ()_-]{0,39}$/.test(newId)) { toast('Site ID may only contain letters, numbers, spaces, brackets, - and _', true); return; }
   if (state.sites.some(s => String(s.id) === newId)) { toast('Site ID ' + newId + ' is already used by another site', true); return; }
   if (!confirm('Change site ID ' + site.id + ' to ' + newId + ' for ' + site.name + '?')) return;
   const res = await apiFetch('/api/sites/' + encodeURIComponent(site.id) + '/rename', { method: 'POST', body: JSON.stringify({ new_id: newId }) });

@@ -61,7 +61,7 @@ router.post('/', authz('editor'), async (req, res) => {
   const site = req.body || {};
   const id = typeof site.id === 'string' ? site.id.trim() : String(site.id || '');
   if (!id || !site.name) return res.status(400).json({ error: 'id and name required' });
-  if (!isValidSiteId(id)) return res.status(400).json({ error: 'Site ID may only contain letters, numbers, - and _' });
+  if (!isValidSiteId(id)) return res.status(400).json({ error: 'Site ID may only contain letters, numbers, spaces, brackets, - and _' });
   const data = { ...detailsFrom(site), schedules: incomingSchedules(site) };
   const { rows } = await pool.query(
     'INSERT INTO sites (id, data) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id, data, sla_filename, sla_size, sla_uploaded_at, sla_mime, updated_at',
@@ -151,7 +151,7 @@ router.post('/copy-year', authz('editor'), async (req, res) => {
 router.post('/:id/rename', authz('editor'), async (req, res) => {
   const oldId = req.params.id;
   const newId = typeof (req.body && req.body.new_id) === 'string' ? req.body.new_id.trim() : '';
-  if (!isValidSiteId(newId)) return res.status(400).json({ error: 'Site ID may only contain letters, numbers, - and _' });
+  if (!isValidSiteId(newId)) return res.status(400).json({ error: 'Site ID may only contain letters, numbers, spaces, brackets, - and _' });
   if (newId === oldId) return res.status(400).json({ error: 'That is already the site ID' });
   const slaDir = process.env.SLA_PATH || '/data/sla';
   let slaMove = null;

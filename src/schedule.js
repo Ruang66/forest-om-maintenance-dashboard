@@ -9,8 +9,9 @@ function isValidYear(y) {
   return Number.isInteger(n) && n >= 2020 && n <= 2100;
 }
 
+// Brackets and spaces are allowed for phases, as in "24223 (b)"
 function isValidSiteId(id) {
-  return typeof id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(id);
+  return typeof id === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9 ()_-]{0,39}$/.test(id) && id === id.trim();
 }
 
 function decomposeCode(code) {
