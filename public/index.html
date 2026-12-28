@@ -527,6 +527,7 @@ input.cell.bad { border-color:var(--danger); }
       <div><label class="fld" for="np_cleans">Cleans per year</label><select class="fi" id="np_cleans"><option value="">Not set</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></div>
       <div><label class="fld" for="np_partial">Partial inspections per year</label><select class="fi" id="np_partial"><option value="">Not set</option><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
       <div><label class="fld" for="np_annual">Full annual inspection</label><select class="fi" id="np_annual"><option value="1">Yes, once a year</option><option value="0">No</option></select></div>
+      <div><label class="fld" for="np_slastart">SLA start date</label><input class="fi" id="np_slastart" type="date" title="The first start date, not the latest renewal. In its first year a site only needs the visits that fall due by 31 December."></div>
       <div class="span3"><div class="sla-box" id="slaBox"></div></div>
     </div>
 
@@ -807,26 +808,46 @@ function siteItems(site, year) {
   return out;
 }
 
+// The SLA start date is the first one ever, not the start of the latest renewal. The CRM moves its own
+// start date on when an SLA renews, so never copy a renewed date here: an old site would look new.
+function slaStart(site) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(site.sla_start || '');
+  return m ? { year: +m[1], month: +m[2] - 1, day: +m[3], label: MONTHS[+m[2] - 1] + ' ' + m[1] } : null;
+}
+// Months of the year the SLA covers: 12, unless it starts in that year or later
+function slaMonths(site, year) {
+  const s = slaStart(site);
+  if (!s || s.year < year) return 12;
+  if (s.year > year) return 0;
+  return 12 - s.month - (s.day - 1) / new Date(s.year, s.month + 1, 0).getDate();
+}
+
 // Planned counts versus SLA. Annual inspections count towards the inspection total.
+// In the year an SLA starts, only the visits that fall due by 31 December count: 4 cleans a year is one
+// every 3 months, so a November start needs none that year and a February start needs 3.
 function planVsSla(site, year) {
+  const months = slaMonths(site, year), start = slaStart(site);
+  const due = n => n == null ? null : Math.floor(n * months / 12 + 1e-9);
   const items = siteItems(site, year);
   const cleans = items.filter(i => i.kind === 'cln').length;
   const partial = items.filter(i => i.kind === 'insp').length;
   const annual = items.filter(i => i.kind === 'annual').length;
-  const slaC = site.cleans_per_year != null && site.cleans_per_year !== '' ? Number(site.cleans_per_year) : null;
+  const slaC = due(site.cleans_per_year != null && site.cleans_per_year !== '' ? Number(site.cleans_per_year) : null);
   const slaP = site.partial_inspections != null && site.partial_inspections !== '' ? Number(site.partial_inspections) : null;
-  const slaA = site.annual_inspection ? 1 : 0;
-  const slaInsp = slaP == null ? null : Math.max(slaP, slaA);
+  const annualPerYear = site.annual_inspection ? 1 : 0;
+  const slaA = due(annualPerYear);
+  const slaInsp = slaP == null ? null : due(Math.max(slaP, annualPerYear));
   const hasSpec = slaC != null || slaP != null;
   const cleanGap = slaC != null && cleans < slaC;
   const inspGap = slaInsp != null && (partial + annual) < slaInsp;
   const annualGap = hasSpec && slaA > 0 && annual < slaA;
   let category;
-  if (!items.length) category = 'unplanned';
+  const nothingDue = months === 0 || (months < 12 && hasSpec && !slaC && !slaInsp);
+  if (!items.length) category = nothingDue ? 'notdue' : 'unplanned';
   else if (!hasSpec) category = 'nospec';
   else if (cleanGap || inspGap || annualGap) category = 'under';
   else category = 'ok';
-  return { cleans, partial, annual, insp: partial + annual, slaC, slaInsp, slaA, hasSpec, cleanGap, inspGap, annualGap, category };
+  return { cleans, partial, annual, insp: partial + annual, slaC, slaInsp, slaA, hasSpec, cleanGap, inspGap, annualGap, category, start, partYear: months < 12 };
 }
 
 function provinceOf(loc) {
@@ -854,7 +875,7 @@ function statusFiltered(sites) {
   if (activeStatus === 'all') return sites;
   return sites.filter(s => {
     const items = siteItems(s, viewYear);
-    if (activeStatus === 'unplanned') return !items.length;
+    if (activeStatus === 'unplanned') return planVsSla(s, viewYear).category === 'unplanned';
     if (activeStatus === 'belowsla') return planVsSla(s, viewYear).category === 'under';
     return items.some(i => i.status === activeStatus);
   });
@@ -917,7 +938,7 @@ function renderKpis() {
   const count = st => items.filter(i => i.status === st).length;
   const overdue = count('overdue'), due = count('due'), done = count('done');
   const overdueSites = new Set(items.filter(i => i.status === 'overdue').map(i => i.site.id)).size;
-  const planned = sites.filter(s => hasPlan(s, viewYear)).length;
+  const planned = sites.filter(s => hasPlan(s, viewYear)).length, without = sites.filter(s => planVsSla(s, viewYear).category === 'unplanned').length;
   const dueToDate = items.filter(i => monthIsPast(i.idx, viewYear) || monthIsCurrent(i.idx, viewYear));
   const doneToDate = dueToDate.filter(i => i.status === 'done').length;
   const delivery = pct(doneToDate, dueToDate.length);
@@ -926,7 +947,7 @@ function renderKpis() {
   const isCur = viewYear === CURRENT_YEAR;
   const tile = (cls, lbl, val, sub, meter) => '<div class="kpi ' + cls + '"><div class="lbl">' + lbl + '</div><div class="val">' + val + '</div>' + (sub ? '<div class="sub">' + sub + '</div>' : '') + (meter != null ? '<div class="meter ' + (meter.cls || '') + '"><span style="width:' + Math.max(0, Math.min(100, meter.v)) + '%"></span></div>' : '') + '</div>';
   let html = '';
-  html += tile('', 'Sites', sites.length, planned + ' with a ' + viewYear + ' plan' + (sites.length - planned ? ', <strong style="color:var(--danger)">' + (sites.length - planned) + ' without</strong>' : ''));
+  html += tile('', 'Sites', sites.length, planned + ' with a ' + viewYear + ' plan' + (without ? ', <strong style="color:var(--danger)">' + without + ' without</strong>' : ''));
   html += tile(overdue ? 'warn' : '', 'Overdue', overdue, overdue ? 'across ' + plural(overdueSites, 'site') : 'nothing outstanding');
   if (isCur) html += tile(due ? 'attn' : '', 'Due in ' + MONTH_NAMES[CURRENT_MONTH_IDX], due, plural(items.filter(i => monthIsCurrent(i.idx, viewYear)).length, 'activity', 'activities') + ' scheduled');
   else html += tile('', viewYear > CURRENT_YEAR ? 'Planned for ' + viewYear : 'Scheduled in ' + viewYear, items.length, 'cleans and inspections');
@@ -946,8 +967,9 @@ function siteStatusDot(items) {
 }
 function planCell(p) {
   if (p.category === 'unplanned') return '<span class="na">Nothing planned</span>';
+  if (p.category === 'notdue') return '<span class="na">SLA from ' + p.start.label + '</span>';
   const line = (lbl, have, need, gap) => lbl + ' ' + (need == null ? have + ' <span class="na">/ ?</span>' : '<span class="' + (gap ? 'gap' : '') + '">' + have + ' / ' + need + '</span>');
-  return line('Cln', p.cleans, p.slaC, p.cleanGap) + '<br>' + line('Insp', p.insp, p.slaInsp, p.inspGap || p.annualGap);
+  return line('Cln', p.cleans, p.slaC, p.cleanGap) + '<br>' + line('Insp', p.insp, p.slaInsp, p.inspGap || p.annualGap) + (p.partYear ? '<br><span class="na">from ' + p.start.label + '</span>' : '');
 }
 function chipHtml(item) {
   let cls = 'chip ' + item.kind; let tt;
@@ -1226,22 +1248,23 @@ function renderCoverage(sites) {
     { key:'ok', label:'Plan meets SLA' },
     { key:'under', label:'Plan below SLA' },
     { key:'nospec', label:'No SLA terms captured' },
-    { key:'unplanned', label:'Nothing planned' }
+    { key:'unplanned', label:'Nothing planned' },
+    { key:'notdue', label:'New SLA, nothing due yet' }
   ];
   const n = k => rows.filter(r => r.p.category === k).length;
-  if (!['issues', 'ok', 'under', 'nospec', 'unplanned'].includes(coverageFilter)) coverageFilter = 'issues';
+  if (!['issues', 'ok', 'under', 'nospec', 'unplanned', 'notdue'].includes(coverageFilter)) coverageFilter = 'issues';
   document.getElementById('coverageTiles').innerHTML = cats.map(c => '<button class="tile' + (coverageFilter === c.key ? ' active' : '') + '" data-cov="' + c.key + '"><div class="v">' + n(c.key) + '</div><div class="l">' + c.label + '</div></button>').join('')
-    + '<button class="tile' + (coverageFilter === 'issues' ? ' active' : '') + '" data-cov="issues"><div class="v">' + (rows.length - n('ok')) + '</div><div class="l">All needing attention</div></button>';
+    + '<button class="tile' + (coverageFilter === 'issues' ? ' active' : '') + '" data-cov="issues"><div class="v">' + (rows.length - n('ok') - n('notdue')) + '</div><div class="l">All needing attention</div></button>';
   document.querySelectorAll('#coverageTiles .tile').forEach(t => t.addEventListener('click', () => { coverageFilter = t.dataset.cov; renderCoverage(baseFiltered()); }));
-  const list = rows.filter(r => coverageFilter === 'issues' ? r.p.category !== 'ok' : r.p.category === coverageFilter)
+  const list = rows.filter(r => coverageFilter === 'issues' ? !['ok', 'notdue'].includes(r.p.category) : r.p.category === coverageFilter)
     .sort((a, b) => cats.findIndex(c => c.key === a.p.category) - cats.findIndex(c => c.key === b.p.category) || String(a.s.name).localeCompare(b.s.name));
-  const tagFor = { ok:'<span class="tag">Meets SLA</span>', under:'<span class="tag red">Below SLA</span>', nospec:'<span class="tag amber">No SLA terms</span>', unplanned:'<span class="tag red">Nothing planned</span>' };
+  const tagFor = { ok:'<span class="tag">Meets SLA</span>', under:'<span class="tag red">Below SLA</span>', nospec:'<span class="tag amber">No SLA terms</span>', unplanned:'<span class="tag red">Nothing planned</span>', notdue:'<span class="tag">Nothing due yet</span>' };
   const cell = (have, need, gap) => need == null ? have + ' <span style="color:var(--ink-3)">/ ?</span>' : '<span class="' + (gap ? 'gap' : '') + '">' + have + ' / ' + need + '</span>';
   let h = '<table class="tbl"><thead><tr><th>Site</th><th>Contractor</th><th>Province</th><th class="num">Cleans planned / SLA</th><th class="num">Inspections planned / SLA</th><th class="num">Full annual</th><th>Status</th></tr></thead><tbody>';
   if (!list.length) h += '<tr><td colspan="7" class="empty-state">No sites in this group.</td></tr>';
   list.forEach(({ s, p }) => {
     h += '<tr class="click" data-site="' + escapeHtml(s.id) + '"><td><strong style="color:var(--fe-blue)">' + escapeHtml(s.name) + '</strong> <span style="color:var(--ink-3); font-size:11px">' + escapeHtml(s.id) + '</span></td><td>' + escapeHtml(s.contractor) + '</td><td>' + escapeHtml(provinceOf(s.location)) + '</td>'
-      + '<td class="num">' + cell(p.cleans, p.slaC, p.cleanGap) + '</td><td class="num">' + cell(p.insp, p.slaInsp, p.inspGap) + '</td><td class="num">' + cell(p.annual, p.hasSpec ? p.slaA : null, p.annualGap) + '</td><td>' + tagFor[p.category] + '</td></tr>';
+      + '<td class="num">' + cell(p.cleans, p.slaC, p.cleanGap) + '</td><td class="num">' + cell(p.insp, p.slaInsp, p.inspGap) + '</td><td class="num">' + cell(p.annual, p.hasSpec ? p.slaA : null, p.annualGap) + '</td><td>' + tagFor[p.category] + (p.partYear ? ' <span style="color:var(--ink-3); font-size:11px">SLA from ' + p.start.label + '</span>' : '') + '</td></tr>';
   });
   document.getElementById('coverageTable').innerHTML = h + '</tbody></table>';
   document.querySelectorAll('#coverageTable tr.click').forEach(tr => tr.addEventListener('click', () => openEditModal(tr.dataset.site)));
@@ -1268,7 +1291,7 @@ window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTi
 
 // ============ Costs (editors and admins only) ============
 // Answers four questions: is the site profitable, what does a clean cost, what does the
-// site cost, and what does O&M cost per watt. Income, budget and rate are kept per year;
+// site cost, and what does O&M cost per kW. Income, budget and rate are kept per year;
 // an empty year uses the last earlier year that has a figure, so a new rate never
 // changes a past year.
 const ZAR0 = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 });
@@ -1345,7 +1368,7 @@ function siteCost(s, year) {
   const panels = num(s.modules) > 0 ? num(s.modules) : null;
   const kwp = parseAmount(s.capacity_kwp) > 0 ? parseAmount(s.capacity_kwp) : null;
   const missing = [];
-  if (!items.length) missing.push('schedule');
+  if (!items.length) missing.push(planVsSla(s, year).category === 'notdue' ? 'start' : 'schedule');
   if (income.value == null) missing.push('income');
   if (live.some(i => i.isClean && i.value == null)) missing.push('rate');
   if (live.some(i => !i.isClean && i.value == null)) missing.push('inspection cost');
@@ -1369,18 +1392,18 @@ const total = (rows, f) => rows.reduce((a, r) => a + (f(r) || 0), 0);
 function costTotals(rows) {
   const ready = rows.filter(r => r.ready), known = rows.filter(r => r.costKnown);
   const budgeted = known.filter(r => r.budget.value != null);
-  const watts = known.filter(r => r.kwp), wattsIn = watts.filter(r => r.ready);
+  const sized = known.filter(r => r.kwp), sizedIn = sized.filter(r => r.ready);
   const cleans = rows.flatMap(r => r.priced), withPanels = rows.filter(r => r.panels);
   const panelCleans = total(withPanels, r => r.panels * r.priced.length);
-  const income = total(ready, r => r.income.value), kw = total(watts, r => r.kwp), kwIn = total(wattsIn, r => r.kwp);
+  const income = total(ready, r => r.income.value), kw = total(sized, r => r.kwp), kwIn = total(sizedIn, r => r.kwp);
   return {
     ready, known, budgeted, income, profit: total(ready, r => r.profit),
     budget: total(budgeted, r => r.budget.value), budgetCost: total(budgeted, r => r.total),
     cleans: cleans.length, avgClean: cleans.length ? total(cleans, c => c.value) / cleans.length : null,
     perPanel: panelCleans ? total(withPanels, r => total(r.priced, c => c.value)) / panelCleans : null,
     perSite: known.length ? total(known, r => r.total) / known.length : null,
-    perWatt: kw ? total(watts, r => r.total) / (kw * 1000) : null, wattSites: watts.length,
-    incomeWatt: kwIn ? total(wattsIn, r => r.income.value) / (kwIn * 1000) : null
+    perKw: kw ? total(sized, r => r.total) / kw : null, kwSites: sized.length,
+    incomeKw: kwIn ? total(sizedIn, r => r.income.value) / kwIn : null
   };
 }
 
@@ -1394,7 +1417,7 @@ function renderCostKpis() {
     + tile(used > 100 ? 'loss' : '', 'Budget used by year end', used == null ? na : used + '%', used == null ? 'no budgets set' : fmtR(t.budgetCost) + ' of ' + fmtR(t.budget) + ', ' + plural(t.budgeted.length, 'site'), used)
     + tile('', 'Cost per clean', t.avgClean == null ? na : fmtR(t.avgClean), t.avgClean == null ? 'no priced cleans done' : (t.perPanel == null ? '' : fmtR2(t.perPanel) + ' per panel, ') + plural(t.cleans, 'clean'))
     + tile('', 'Cost per site, per year', t.perSite == null ? na : fmtR(t.perSite), t.perSite == null ? 'needs a rate per clean' : 'average of ' + plural(t.known.length, 'site'))
-    + tile('', 'O&amp;M cost per watt, per year', t.perWatt == null ? na : fmtR2(t.perWatt) + '<small> /Wp</small>', t.perWatt == null ? 'needs kWp and a rate' : (t.incomeWatt == null ? '' : 'income ' + fmtR2(t.incomeWatt) + ' /Wp, ') + plural(t.wattSites, 'site'));
+    + tile('', 'O&amp;M cost per kW, per year', t.perKw == null ? na : fmtR(t.perKw) + '<small> /kWp</small>', t.perKw == null ? 'needs kWp and a rate' : (t.incomeKw == null ? '' : 'income ' + fmtR(t.incomeKw) + ' /kWp, ') + plural(t.kwSites, 'site'));
 }
 
 // ---- The table: one row per site ----
@@ -1410,16 +1433,16 @@ const COST_COLS = [
   { key: 'spent', label: 'Spent', v: r => r.spent, tip: 'Cleans, contractor inspections, equipment and data up to this month' },
   { key: 'toCome', label: 'Still to come', v: r => r.toCome },
   { key: 'profit', label: 'Profit', v: r => r.profit, tip: 'SLA income less spent and still to come' },
-  { key: 'watt', label: 'Cost per watt', v: r => r.costKnown && r.kwp ? r.total / (r.kwp * 1000) : null, tip: 'Cost for the year divided by the size of the plant in watts' }
+  { key: 'kw', label: 'Cost per kW', v: r => r.costKnown && r.kwp ? r.total / r.kwp : null, tip: 'Cost for the year divided by the size of the plant in kWp' }
 ];
-const NEED_TEXT = { schedule: 'nothing planned', income: 'needs income', rate: 'needs a rate or invoice', 'inspection cost': 'needs inspection cost' };
+const NEED_TEXT = { start: 'new SLA, nothing due yet', schedule: 'nothing planned', income: 'needs income', rate: 'needs a rate or invoice', 'inspection cost': 'needs inspection cost' };
 function outCell(r, key) {
   if (key === 'cleans') return r.cleans.length ? r.cleansDone + ' of ' + r.cleans.length : '<span class="needs">none planned</span>';
   if (key === 'equip') return '<button type="button" class="' + (r.equip ? 'sitebtn' : 'linkbtn') + '" data-open="' + escapeHtml(r.site.id) + '" aria-label="On-site equipment, ' + escapeHtml(r.site.name) + '">' + (r.equip ? fmtR(r.equip) : 'Add') + '</button>';
   if (key === 'spent') return fmtR(r.spent) + (r.estimated ? '<small>' + (r.estimated === r.spent ? 'all est.' : fmtR(r.estimated) + ' est.') + '</small>' : '');
   if (key === 'toCome') return fmtR(r.toCome) + (r.costKnown && r.budget.value != null && r.total > r.budget.value ? '<small class="neg">' + fmtR(r.total - r.budget.value) + ' over budget</small>' : '');
   if (key === 'profit') return r.profit == null ? '<span class="needs">' + NEED_TEXT[r.missing[0]] + '</span>' : '<span class="' + (r.profit < 0 ? 'neg' : 'pos') + '">' + fmtR(r.profit) + '</span>' + (r.margin == null ? '' : '<small>' + Math.round(r.margin * 100) + '%</small>');
-  if (key === 'watt') return r.costKnown && r.kwp ? fmtR2(r.total / (r.kwp * 1000)) : '-';
+  if (key === 'kw') return r.costKnown && r.kwp ? fmtR(r.total / r.kwp) : '-';
   if (key === 'perPanel') return r.perPanel == null ? '' : fmtR2(r.perPanel) + ' per panel';
 }
 function inputCell(r, key) {
@@ -1434,7 +1457,7 @@ function footHtml(rows) {
   const t = costTotals(rows), r = t.ready, s = f => fmtR(total(r, f));
   if (!r.length) return '<td colspan="12">Totals show once a site has its income and rate</td>';
   const w = r.filter(x => x.kwp), kw = total(w, x => x.kwp);
-  return '<td>Total</td><td>' + plural(r.length, 'site') + '<small>with all figures in</small></td><td>' + total(r, x => x.panels).toLocaleString('en-ZA') + '</td><td>' + s(x => x.income.value) + '</td><td>' + s(x => x.budget.value) + '</td><td></td><td>' + total(r, x => x.cleansDone) + ' of ' + total(r, x => x.cleans.length) + '</td><td>' + s(x => x.equip) + '</td><td>' + s(x => x.spent) + '</td><td>' + s(x => x.toCome) + '</td><td><span class="' + (t.profit < 0 ? 'neg' : 'pos') + '">' + fmtR(t.profit) + '</span></td><td>' + (kw ? fmtR2(total(w, x => x.total) / (kw * 1000)) : '-') + '</td>';
+  return '<td>Total</td><td>' + plural(r.length, 'site') + '<small>with all figures in</small></td><td>' + total(r, x => x.panels).toLocaleString('en-ZA') + '</td><td>' + s(x => x.income.value) + '</td><td>' + s(x => x.budget.value) + '</td><td></td><td>' + total(r, x => x.cleansDone) + ' of ' + total(r, x => x.cleans.length) + '</td><td>' + s(x => x.equip) + '</td><td>' + s(x => x.spent) + '</td><td>' + s(x => x.toCome) + '</td><td><span class="' + (t.profit < 0 ? 'neg' : 'pos') + '">' + fmtR(t.profit) + '</span></td><td>' + (kw ? fmtR(total(w, x => x.total) / kw) : '-') + '</td>';
 }
 function filteredCostRows(rows) {
   const list = rows.filter(r => costFilter === 'all' || (costFilter === 'ready' ? r.ready : costFilter === 'needs' ? !r.ready : r.profit != null && r.profit < 0));
@@ -1456,7 +1479,7 @@ function renderCostTable(rows) {
   el.innerHTML = '<table class="ct"><thead><tr>' + COST_COLS.map(c => '<th class="' + (costSort.key === c.key ? 'on' : '') + '"' + (c.tip ? ' title="' + escapeHtml(c.tip) + '"' : '') + '><button type="button" data-sort="' + c.key + '">' + escapeHtml(c.label) + (costSort.key === c.key ? (costSort.dir > 0 ? ' \u2191' : ' \u2193') : '') + '</button></th>').join('') + '</tr></thead><tbody>'
     + (list.length ? list.map(r => '<tr data-row="' + escapeHtml(r.site.id) + '"><td>' + escapeHtml(projectNo(r.site)) + '</td><td><button type="button" class="sitebtn" data-open="' + escapeHtml(r.site.id) + '" title="Record invoices and days on site">' + escapeHtml(r.site.name) + '</button><small>' + escapeHtml(r.site.contractor || 'No contractor') + (r.kwp ? ', ' + fmtN(r.kwp) + ' kWp' : '') + '</small></td>'
       + '<td>' + inputCell(r, 'panels') + '</td><td>' + inputCell(r, 'income_zar') + '</td><td>' + inputCell(r, 'budget_zar') + '</td><td>' + inputCell(r, 'clean_rate_zar') + '<small data-out="perPanel">' + outCell(r, 'perPanel') + '</small></td>'
-      + ['cleans', 'equip', 'spent', 'toCome', 'profit', 'watt'].map(k => '<td>' + out(r, k) + '</td>').join('') + '</tr>').join('') : '<tr><td colspan="12" class="empty-state">No sites here.</td></tr>')
+      + ['cleans', 'equip', 'spent', 'toCome', 'profit', 'kw'].map(k => '<td>' + out(r, k) + '</td>').join('') + '</tr>').join('') : '<tr><td colspan="12" class="empty-state">No sites here.</td></tr>')
     + '</tbody><tfoot><tr id="costFoot">' + footHtml(list) + '</tr></tfoot></table>';
   el.scrollTop = keep;
 }
@@ -1534,8 +1557,8 @@ document.getElementById('costPills').addEventListener('click', e => { const b = 
 document.getElementById('btnCostCsv').addEventListener('click', () => {
   const q = v => { const s = String(v == null ? '' : v); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const n = v => v == null ? '' : Math.round(v * 100) / 100;
-  const head = ['Project number', 'Site', 'Contractor', 'kWp', 'Panels', 'SLA income', 'Budget', 'Rate per clean', 'Cleans planned', 'Cleans done', 'On-site equipment', 'Data share', 'Spent', 'Of which estimated', 'Still to come', 'Profit', 'Average per clean', 'Cost per panel per clean', 'Cost per Wp', 'Forest staff days on site', 'Missing'];
-  const lines = filteredCostRows(costRows()).map(r => [projectNo(r.site), r.site.name, r.site.contractor, r.kwp, r.panels, r.income.value, r.budget.value, r.rate.value, r.cleans.length, r.cleansDone, n(r.equip), n(r.data), n(r.spent), n(r.estimated), n(r.toCome), n(r.profit), n(r.avgClean), n(r.perPanel), r.costKnown && r.kwp ? Math.round(r.total / (r.kwp * 1000) * 10000) / 10000 : '', r.days, r.missing.join(' and ')]);
+  const head = ['Project number', 'Site', 'Contractor', 'kWp', 'Panels', 'SLA income', 'Budget', 'Rate per clean', 'Cleans planned', 'Cleans done', 'On-site equipment', 'Data share', 'Spent', 'Of which estimated', 'Still to come', 'Profit', 'Average per clean', 'Cost per panel per clean', 'Cost per kWp', 'Forest staff days on site', 'Missing'];
+  const lines = filteredCostRows(costRows()).map(r => [projectNo(r.site), r.site.name, r.site.contractor, r.kwp, r.panels, r.income.value, r.budget.value, r.rate.value, r.cleans.length, r.cleansDone, n(r.equip), n(r.data), n(r.spent), n(r.estimated), n(r.toCome), n(r.profit), n(r.avgClean), n(r.perPanel), r.costKnown && r.kwp ? n(r.total / r.kwp) : '', r.days, r.missing.join(' and ')]);
   downloadBlob(new Blob(['\ufeff' + [head, ...lines].map(l => l.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'FE_OM_Costs_' + viewYear + '.csv');
 });
 
@@ -1711,13 +1734,13 @@ document.addEventListener('click', e => { if (!e.target.closest('.menu-wrap')) e
 document.getElementById('btnExportCsv').addEventListener('click', () => {
   exportMenu.classList.remove('show');
   const q = v => { const s = String(v == null ? '' : v); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const head = ['Site ID','Site','Location','Province','Contractor','kWp','BESS kWh','SLA cleans/yr','SLA partial insp/yr','SLA annual insp', ...MONTHS.map(m => m + ' ' + viewYear), 'Cleans planned','Inspections planned','Done','Overdue'];
+  const head = ['Site ID','Site','Location','Province','Contractor','kWp','BESS kWh','SLA start','SLA cleans/yr','SLA partial insp/yr','SLA annual insp', ...MONTHS.map(m => m + ' ' + viewYear), 'Cleans planned','Inspections planned','Done','Overdue'];
   const lines = [head.map(q).join(',')];
   statusFiltered(baseFiltered()).forEach(s => {
     const items = siteItems(s, viewYear);
     const p = planVsSla(s, viewYear);
     const months = MONTHS.map((m, idx) => items.filter(i => i.idx === idx).map(i => i.label + (i.status === 'done' ? ' (done ' + new Date(i.rec.at).toISOString().slice(0, 10) + ')' : i.status === 'overdue' ? ' (overdue)' : '')).join('; '));
-    lines.push([s.id, s.name, s.location, provinceOf(s.location), s.contractor, s.capacity_kwp, num(s.bess_kwh), s.cleans_per_year, s.partial_inspections, s.annual_inspection ? 'Yes' : 'No', ...months, p.cleans, p.insp, items.filter(i => i.status === 'done').length, items.filter(i => i.status === 'overdue').length].map(q).join(','));
+    lines.push([s.id, s.name, s.location, provinceOf(s.location), s.contractor, s.capacity_kwp, num(s.bess_kwh), s.sla_start, s.cleans_per_year, s.partial_inspections, s.annual_inspection ? 'Yes' : 'No', ...months, p.cleans, p.insp, items.filter(i => i.status === 'done').length, items.filter(i => i.status === 'overdue').length].map(q).join(','));
   });
   downloadBlob(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'FE_OM_Schedule_' + viewYear + '_' + new Date().toISOString().slice(0, 10) + '.csv');
   toast('Schedule exported');
@@ -1773,11 +1796,11 @@ function setMonthTiles(sched) {
   updateTileState();
 }
 function updatePlanCheck() {
-  const p = planVsSla({ id: '__draft__', schedules: { [viewYear]: tileValues() }, cleans_per_year: document.getElementById('np_cleans').value || null, partial_inspections: document.getElementById('np_partial').value || null, annual_inspection: document.getElementById('np_annual').value === '1' ? 1 : 0 }, viewYear);
+  const p = planVsSla({ id: '__draft__', schedules: { [viewYear]: tileValues() }, sla_start: document.getElementById('np_slastart').value, cleans_per_year: document.getElementById('np_cleans').value || null, partial_inspections: document.getElementById('np_partial').value || null, annual_inspection: document.getElementById('np_annual').value === '1' ? 1 : 0 }, viewYear);
   const part = (lbl, have, need, gap) => '<span>' + lbl + ': ' + (need == null ? have + ' planned (SLA not set)' : '<span class="' + (gap ? 'gap' : 'ok') + '">' + have + ' of ' + need + '</span>') + '</span>';
-  document.getElementById('planCheck').innerHTML = '<span style="color:var(--ink)">Planned for ' + viewYear + ' versus SLA</span>' + part('Cleans', p.cleans, p.slaC, p.cleanGap) + part('Inspections', p.insp, p.slaInsp, p.inspGap) + part('Full annual', p.annual, p.hasSpec ? p.slaA : null, p.annualGap);
+  document.getElementById('planCheck').innerHTML = '<span style="color:var(--ink)">Planned for ' + viewYear + ' versus SLA' + (p.partYear ? ' from ' + p.start.label : '') + '</span>' + part('Cleans', p.cleans, p.slaC, p.cleanGap) + part('Inspections', p.insp, p.slaInsp, p.inspGap) + part('Full annual', p.annual, p.hasSpec ? p.slaA : null, p.annualGap);
 }
-['np_cleans', 'np_partial', 'np_annual'].forEach(id => document.getElementById(id).addEventListener('change', updatePlanCheck));
+['np_cleans', 'np_partial', 'np_annual', 'np_slastart'].forEach(id => document.getElementById(id).addEventListener('change', updatePlanCheck));
 
 function populateContractorSelect(current) {
   const sel = document.getElementById('np_contractor');
@@ -1850,7 +1873,7 @@ document.getElementById('btnCancel').addEventListener('click', closeModal);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('modalPlant').classList.contains('show')) closeModal(); });
 
 function setModalReadOnly(ro) {
-  ['np_name','np_location','np_kwp','np_bess','np_modules','np_contractor','np_lat','np_lng','np_cleans','np_partial','np_annual'].forEach(id => document.getElementById(id).disabled = ro);
+  ['np_name','np_location','np_kwp','np_bess','np_modules','np_contractor','np_lat','np_lng','np_cleans','np_partial','np_annual','np_slastart'].forEach(id => document.getElementById(id).disabled = ro);
   document.getElementById('btnPickLoc').style.display = ro ? 'none' : '';
   document.getElementById('btnSavePlant').style.display = ro ? 'none' : '';
   document.getElementById('btnCancel').textContent = ro ? 'Close' : 'Cancel';
@@ -1862,7 +1885,7 @@ document.getElementById('btnAdd').addEventListener('click', () => {
   document.getElementById('modalSub').textContent = 'Capture the site, its SLA terms and the ' + viewYear + ' schedule';
   document.getElementById('modalYear').textContent = viewYear;
   document.getElementById('btnDelete').style.display = 'none';
-  ['np_id','np_name','np_location','np_kwp','np_bess','np_modules','np_lat','np_lng'].forEach(id => document.getElementById(id).value = '');
+  ['np_id','np_name','np_location','np_kwp','np_bess','np_modules','np_lat','np_lng','np_slastart'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('np_id').disabled = false;
   document.getElementById('btnRenameId').style.display = 'none';
   populateContractorSelect('');
@@ -1897,6 +1920,7 @@ function openEditModal(siteId) {
   document.getElementById('np_cleans').value = site.cleans_per_year != null ? String(site.cleans_per_year) : '';
   document.getElementById('np_partial').value = site.partial_inspections != null ? String(site.partial_inspections) : '';
   document.getElementById('np_annual').value = site.annual_inspection ? '1' : '0';
+  document.getElementById('np_slastart').value = site.sla_start || '';
   document.getElementById('np_lat').value = site.lat != null ? site.lat : '';
   document.getElementById('np_lng').value = site.lng != null ? site.lng : '';
   setModalReadOnly(ro);
@@ -1923,6 +1947,7 @@ document.getElementById('btnSavePlant').addEventListener('click', async () => {
     cleans_per_year: parseInt(document.getElementById('np_cleans').value, 10) || null,
     partial_inspections: parseInt(document.getElementById('np_partial').value, 10) || null,
     annual_inspection: document.getElementById('np_annual').value === '1' ? 1 : 0,
+    sla_start: document.getElementById('np_slastart').value || null,
     lat: latVal === '' ? null : parseFloat(latVal),
     lng: lngVal === '' ? null : parseFloat(lngVal)
   };
