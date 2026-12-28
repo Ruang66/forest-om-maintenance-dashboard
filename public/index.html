@@ -1329,8 +1329,15 @@ function financeValue(siteId, year, field) {
 function incomeFor(siteId, year) {
   const feed = state.income[year], months = feed && feed.sites[siteId];
   if (!months) return financeValue(siteId, year, 'income_zar');
-  const m = year === CURRENT_YEAR ? CURRENT_MONTH_IDX : 11;
-  return { value: months.reduce((a, b) => a + b, 0), own: true, linked: true, month: months[m] };
+  return { value: months.reduce((a, b) => a + b, 0), own: true, linked: true, months };
+}
+// How the year's income is made up, so the monthly fee is never mistaken for a full year of it
+function incomeNote(site, year, months) {
+  const runs = [];
+  months.map(Math.round).filter(v => v > 0).forEach(v => { const last = runs[runs.length - 1]; if (last && last.v === v) last.n++; else runs.push({ v, n: 1 }); });
+  if (!runs.length) return !slaStart(site) ? 'no fee this year' : slaMonths(site, year) ? 'free SLA period' : 'SLA from ' + slaStart(site).label;
+  if (runs.length === 1 && runs[0].n === 12) return fmtR(runs[0].v) + ' a month';
+  return runs.map(x => plural(x.n, 'month') + ' at ' + fmtR(x.v)).join('<br>');
 }
 async function loadIncome(year, again) {
   if (isViewer() || (state.income[year] && !again)) return;
@@ -1358,9 +1365,11 @@ function siteCost(s, year) {
   const invoiced = items.filter(i => i.isClean && i.actual != null);
   if (rate.value == null && invoiced.length) items.forEach(i => { if (i.isClean && i.value == null) { i.value = sum(invoiced) / invoiced.length; i.guess = true; } });
   // Work that was never done in a year that has passed is not going to cost anything
-  const live = items.filter(i => i.costed && (i.status === 'done' || year >= CURRENT_YEAR));
-  const done = live.filter(i => i.status === 'done'), todo = live.filter(i => i.status !== 'done');
-  const cleans = items.filter(i => i.isClean), cleansDone = cleans.filter(i => i.status === 'done'), priced = cleansDone.filter(i => i.value != null && !i.guess);
+  // An invoice counts as spent even when nobody has ticked the work off yet
+  const paid = i => i.status === 'done' || i.actual != null;
+  const live = items.filter(i => i.costed && (paid(i) || year >= CURRENT_YEAR));
+  const done = live.filter(paid), todo = live.filter(i => !paid(i));
+  const cleans = items.filter(i => i.isClean), cleansDone = cleans.filter(i => i.status === 'done'), priced = cleans.filter(i => paid(i) && i.value != null && !i.guess);
   const gone = monthsGone(year), dataMonth = (dataCostFor(year).value || 0) / (state.sites.length || 1);
   const equipIn = (a, b) => MONTHS.reduce((t, _, i) => { const rec = i >= a && i < b && costRec(s.id, year, i, 'equip'); return t + ((rec && rec.cost_zar) || 0); }, 0);
   const equip = equipIn(0, 12), data = dataMonth * 12;
@@ -1446,7 +1455,7 @@ function outCell(r, key) {
   if (key === 'perPanel') return r.perPanel == null ? '' : fmtR2(r.perPanel) + ' per panel';
 }
 function inputCell(r, key) {
-  if (key === 'income_zar' && r.income.linked) return fmtR(r.income.value) + '<small>' + fmtR(r.income.month) + ' a month</small>';
+  if (key === 'income_zar' && r.income.linked) return fmtR(r.income.value) + '<small>' + incomeNote(r.site, viewYear, r.income.months) + '</small>';
   const site = r.site, isPanels = key === 'panels';
   const f = isPanels ? { value: r.panels, own: true } : financeValue(site.id, viewYear, key);
   const show = v => isPanels ? String(v) : fmtR(v);
